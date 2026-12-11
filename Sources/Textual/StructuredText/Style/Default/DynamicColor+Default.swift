@@ -7,13 +7,13 @@ extension DynamicColor {
   )
 
   static let asideBackground = DynamicColor(
-    light: Color(red: 245 / 255, green: 245 / 255, blue: 245 / 255),
-    dark: Color(red: 34 / 255, green: 34 / 255, blue: 34 / 255)
+    light: Color.black.opacity(0.045),
+    dark: Color.white.opacity(0.045)
   )
 
   static let asideBorder: DynamicColor = .init(
-    light: Color(red: 102 / 255, green: 102 / 255, blue: 102 / 255),
-    dark: Color(red: 176 / 255, green: 176 / 255, blue: 176 / 255)
+    light: Color.black.opacity(0.16),
+    dark: Color.white.opacity(0.18)
   )
 
   static let link: DynamicColor = .init(

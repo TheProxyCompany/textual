@@ -26,11 +26,11 @@
         // We need the selection model at text fragment level for the
         // text selection background and selected attachment dimming
         .environment(model)
-        .backgroundPreferenceValue(OverflowFrameKey.self) { frames in
-          AppKitTextInteractionBackground(model: model, overflowFrames: frames)
+        .backgroundPreferenceValue(TextInteractionFramesKey.self) { frames in
+          AppKitTextInteractionBackground(model: model, frames: frames)
         }
-        .overlayPreferenceValue(OverflowFrameKey.self) { frames in
-          AppKitTextInteractionOverlay(model: model, overflowFrames: frames)
+        .overlayPreferenceValue(TextInteractionFramesKey.self) { frames in
+          AppKitTextInteractionOverlay(model: model, overflowFrames: frames.overflow)
             .onContinuousHover { phase in
               updateCursor(for: phase, model: model)
             }

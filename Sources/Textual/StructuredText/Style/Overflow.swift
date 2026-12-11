@@ -88,8 +88,8 @@ public struct Overflow<Content: View>: View {
         GeometryReader { geometry in
           Color.clear
             .preference(
-              key: OverflowFrameKey.self,
-              value: [geometry.frame(in: .textContainer)]
+              key: TextInteractionFramesKey.self,
+              value: .init(overflow: [geometry.frame(in: .textContainer)])
             )
         }
       )

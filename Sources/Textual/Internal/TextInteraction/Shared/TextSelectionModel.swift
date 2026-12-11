@@ -153,8 +153,8 @@
       layoutCollection.caretRect(for: position)
     }
 
-    func selectionRects(for range: TextRange, containerWidth: CGFloat? = nil) -> [TextSelectionRect] {
-      layoutCollection.selectionRects(for: range, containerWidth: containerWidth)
+    func selectionRects(for range: TextRange, containers: [CGRect] = []) -> [TextSelectionRect] {
+      layoutCollection.selectionRects(for: range, containers: containers)
     }
 
     func selectionRects(for range: TextRange, layout: Text.Layout) -> [TextSelectionRect] {
