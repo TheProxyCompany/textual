@@ -42,26 +42,23 @@
 
   struct AppKitTextInteractionBackground: NSViewRepresentable {
     private let model: TextSelectionModel
-    private let overflowFrames: [CGRect]
+    private let frames: TextInteractionFrames
 
-    init(model: TextSelectionModel, overflowFrames: [CGRect]) {
+    init(model: TextSelectionModel, frames: TextInteractionFrames) {
       self.model = model
-      self.overflowFrames = overflowFrames
+      self.frames = frames
     }
 
     func makeNSView(context: Context) -> NSTextSelectionBackgroundView {
-      NSTextSelectionBackgroundView(
-        model: model,
-        exclusionRects: overflowFrames
-      )
+      NSTextSelectionBackgroundView(model: model, frames: frames)
     }
 
     func updateNSView(_ nsView: NSTextSelectionBackgroundView, context: Context) {
       if nsView.model !== model {
         nsView.model = model
       }
-      if nsView.exclusionRects != overflowFrames {
-        nsView.exclusionRects = overflowFrames
+      if nsView.frames != frames {
+        nsView.frames = frames
         nsView.needsDisplay = true
       }
     }
@@ -77,13 +74,13 @@
         needsDisplay = true
       }
     }
-    var exclusionRects: [CGRect]
+    var frames: TextInteractionFrames
 
     override var isFlipped: Bool { true }
 
-    init(model: TextSelectionModel, exclusionRects: [CGRect]) {
+    init(model: TextSelectionModel, frames: TextInteractionFrames) {
       self.model = model
-      self.exclusionRects = exclusionRects
+      self.frames = frames
       super.init(frame: .zero)
       self.wantsLayer = true
       observeSelection()
@@ -107,14 +104,14 @@
       NSGraphicsContext.saveGraphicsState()
       defer { NSGraphicsContext.restoreGraphicsState() }
       let clip = NSBezierPath(rect: bounds)
-      for rect in exclusionRects { clip.appendRect(rect) }
+      for rect in frames.overflow { clip.appendRect(rect) }
       clip.windingRule = .evenOdd
       clip.addClip()
 
       effectiveAppearance.performAsCurrentDrawingAppearance {
         NSColor.selectedTextBackgroundColor.setFill()
       }
-      for selection in model.selectionRects(for: range, containerWidth: bounds.width) {
+      for selection in model.selectionRects(for: range, containers: [bounds] + frames.containers) {
         var r = selection.rect
         let minY = floor(r.minY)
         let maxY = ceil(r.maxY)

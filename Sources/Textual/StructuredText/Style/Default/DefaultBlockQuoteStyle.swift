@@ -6,26 +6,44 @@ extension StructuredText {
     private let backgroundColor: DynamicColor
     private let borderColor: DynamicColor
 
-    /// Creates a block quote style with a background and a leading border.
+    /// Creates a block quote style with a background and a border.
+    ///
+    /// Use a translucent background. The selection highlight is drawn behind the text, so an
+    /// opaque background hides it.
     public init(backgroundColor: DynamicColor, borderColor: DynamicColor) {
       self.backgroundColor = backgroundColor
       self.borderColor = borderColor
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-      configuration.label
-        .frame(maxWidth: .infinity, alignment: .leading)
+      Quote(
+        label: configuration.label,
+        backgroundColor: backgroundColor,
+        borderColor: borderColor
+      )
+    }
+  }
+
+  private struct Quote: View {
+    @Environment(\.isInsideBlockQuote) private var isNested
+
+    let label: BlockStyleConfiguration.Label
+    let backgroundColor: DynamicColor
+    let borderColor: DynamicColor
+
+    var body: some View {
+      // A nested quote sits inside the padding of its parent: a smaller radius keeps the corners
+      // concentric, and it takes no border of its own so borders never stack.
+      let shape = RoundedRectangle(cornerRadius: isNested ? 4 : 6, style: .continuous)
+
+      label
         .textual.lineSpacing(.fontScaled(0.471))
         .textual.padding(.fontScaled(0.941))
         .background {
-          ZStack(alignment: .leading) {
-            Rectangle()
-              .fill(backgroundColor)
-            Rectangle()
-              .fill(borderColor)
-              .frame(width: 6, alignment: .leading)
+          shape.fill(backgroundColor)
+          if !isNested {
+            shape.strokeBorder(borderColor, lineWidth: 1)
           }
-          .clipShape(RoundedRectangle(cornerRadius: 4))
         }
     }
   }
