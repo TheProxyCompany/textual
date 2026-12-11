@@ -156,19 +156,9 @@ extension StructuredText {
       return sizes
     }
 
-    /// The stack has no horizontal guides of its own. An explicit guide outlives the stack: every
-    /// frame and padding around it reports the stack's guide as its own, so a background around
-    /// a block quote narrower than its box centered on the quote's text and not on the box.
-    func explicitAlignment(
-      of guide: HorizontalAlignment,
-      in bounds: CGRect,
-      proposal: ProposedViewSize,
-      subviews: Subviews,
-      cache: inout Cache
-    ) -> CGFloat? {
-      nil
-    }
-
+    /// Only text baselines are reported as explicit guides. Reporting explicit edge or center
+    /// guides leaks through enclosing frames and padding, causing backgrounds on views wider or
+    /// taller than the stack to center on the stack's content instead of the padded box.
     func explicitAlignment(
       of guide: VerticalAlignment,
       in bounds: CGRect,
@@ -176,21 +166,12 @@ extension StructuredText {
       subviews: Subviews,
       cache: inout Cache
     ) -> CGFloat? {
-      if guide == .top {
-        return bounds.minY
+      guard guide == .firstTextBaseline || guide == .lastTextBaseline else {
+        return nil
       }
-      if guide == .center {
-        return bounds.midY
-      }
-      if guide == .bottom {
-        return bounds.maxY
-      }
-      if guide == .firstTextBaseline || guide == .lastTextBaseline {
-        return textBaseline(
-          guide, in: bounds, proposal: proposal, subviews: subviews, cache: &cache
-        )
-      }
-      return nil
+      return textBaseline(
+        guide, in: bounds, proposal: proposal, subviews: subviews, cache: &cache
+      )
     }
 
     /// Text baselines come from the blocks themselves: the first block that has text gives the

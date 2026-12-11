@@ -76,6 +76,9 @@ public struct Overflow<Content: View>: View {
             .transformPreference(Text.LayoutKey.self) { value in
               value = []
             }
+            .transformPreference(TextInteractionFramesKey.self) { value in
+              value = .init()
+            }
         }
       }
       .onScrollGeometryChange(for: CGFloat.self, of: \.containerSize.width) {

@@ -180,7 +180,9 @@
   extension Array where Element == CGRect {
     fileprivate func innermost(holding frame: CGRect) -> CGRect? {
       let center = CGPoint(x: frame.midX, y: frame.midY)
-      return self.filter { $0.contains(center) }.min { $0.width < $1.width }
+      return self
+        .filter { $0.contains(center) }
+        .min { $0.width * $0.height < $1.width * $1.height }
     }
   }
 

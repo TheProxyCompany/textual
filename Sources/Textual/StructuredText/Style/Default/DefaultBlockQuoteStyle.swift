@@ -37,7 +37,6 @@ extension StructuredText {
       let shape = RoundedRectangle(cornerRadius: isNested ? 4 : 6, style: .continuous)
 
       label
-        .frame(maxWidth: .infinity, alignment: .leading)
         .textual.lineSpacing(.fontScaled(0.471))
         .textual.padding(.fontScaled(0.941))
         .background {

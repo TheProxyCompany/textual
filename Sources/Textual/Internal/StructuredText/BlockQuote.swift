@@ -19,6 +19,7 @@ extension StructuredText {
             parent: intent,
             content: content
           )
+          .frame(maxWidth: .infinity, alignment: .leading)
           .environment(\.isInsideBlockQuote, true)
           // Keep the selection highlight inside the quote, whatever the style insets it by
           .background(

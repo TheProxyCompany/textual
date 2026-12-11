@@ -113,6 +113,8 @@ import Testing
             let nestedQuote = try #require(quotes.last)
             #expect(quote.contains(nestedQuote))
             #expect(quote.maxX < interaction.bounds.maxX - 8)
+            #expect(nestedQuote.width > quote.width - 40)
+            #expect(nestedQuote.maxX < quote.maxX - 8)
             // The nested quote's box stays inside the quote's box, so the margin beside it is bare.
             let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
