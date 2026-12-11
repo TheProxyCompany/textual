@@ -87,7 +87,7 @@ import Testing
     @Test func blockQuoteSelectionIsVisibleStaysInsideTheQuoteAndCopiesItsText() throws {
         _ = NSApplication.shared
         for dark in [true, false] {
-            let content = StructuredText(markdown: "Before the quote.\n\n> First quoted paragraph that is long enough to wrap onto a second line inside the quote box.\n>\n> 1. First step\n> 2. Second step\n> 3. Third step\n>\n> - A bullet\n>\n> > Nested quote that is also long enough to wrap onto a second line inside its own box.\n\nAfter the quote.")
+            let content = StructuredText(markdown: "Before the quote.\n\n> First quoted paragraph that is long enough to wrap onto a second line inside the quote box.\n>\n> 1. First step\n> 2. Second step\n> 3. Third step\n>\n> - A bullet\n>\n> > A short nested quote.\n\nAfter the quote.")
                 .font(.system(size: 16))
                 .foregroundStyle(dark ? Color.white : Color.black)
                 .textual.textSelection(.enabled)
@@ -113,6 +113,15 @@ import Testing
             let nestedQuote = try #require(quotes.last)
             #expect(quote.contains(nestedQuote))
             #expect(quote.maxX < interaction.bounds.maxX - 8)
+            // The nested quote's box stays inside the quote's box, so the margin beside it is bare.
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            func pixel(_ point: CGPoint) -> NSColor? {
+                let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+                let position = interaction.convert(point, to: host)
+                return bitmap.colorAt(x: Int(position.x * scale), y: Int(position.y * scale))
+            }
+            #expect(pixel(CGPoint(x: -12, y: nestedQuote.midY)) == pixel(CGPoint(x: -12, y: -12)))
             // To the right of each quote's text: its padding, its border, and whatever encloses it.
             let gutters = quotes.map {
                 CGRect(x: $0.maxX + 1, y: $0.minY, width: interaction.bounds.maxX - $0.maxX - 1, height: $0.height)

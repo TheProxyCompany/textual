@@ -156,6 +156,9 @@ extension StructuredText {
       return sizes
     }
 
+    /// The stack has no horizontal guides of its own. An explicit guide outlives the stack: every
+    /// frame and padding around it reports the stack's guide as its own, so a background around
+    /// a block quote narrower than its box centered on the quote's text and not on the box.
     func explicitAlignment(
       of guide: HorizontalAlignment,
       in bounds: CGRect,
@@ -163,16 +166,7 @@ extension StructuredText {
       subviews: Subviews,
       cache: inout Cache
     ) -> CGFloat? {
-      if guide == .leading {
-        return bounds.minX
-      }
-      if guide == .center {
-        return bounds.midX
-      }
-      if guide == .trailing {
-        return bounds.maxX
-      }
-      return nil
+      nil
     }
 
     func explicitAlignment(
