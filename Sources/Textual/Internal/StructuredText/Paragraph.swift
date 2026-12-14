@@ -1,7 +1,13 @@
 import SwiftUI
 
+extension EnvironmentValues {
+  /// Displays authored paragraph breaks on separate lines, as in a chat message.
+  @Entry public var textualPreservesSoftBreaks = false
+}
+
 extension StructuredText {
   struct Paragraph: View {
+    @Environment(\.textualPreservesSoftBreaks) private var preservesSoftBreaks
     @Environment(\.paragraphStyle) private var paragraphStyle
 
     private let content: AttributedSubstring
@@ -21,9 +27,23 @@ extension StructuredText {
     }
 
     private var label: some View {
-      WithInlineStyle(AttributedString(content)) {
+      WithInlineStyle(paragraphText) {
         TextFragment($0)
       }
+    }
+
+    private var paragraphText: AttributedString {
+      guard preservesSoftBreaks else { return AttributedString(content) }
+      var result = AttributedString()
+      var start = content.startIndex
+      for run in content.runs where run.inlinePresentationIntent?.contains(.softBreak) == true {
+        result.append(AttributedString(content[start..<run.range.lowerBound]))
+        result.append(AttributedString("\n", attributes: run.attributes))
+        start = run.range.upperBound
+      }
+      if start == content.startIndex { return AttributedString(content) }
+      result.append(AttributedString(content[start...]))
+      return result
     }
 
     private var indentationLevel: Int {
