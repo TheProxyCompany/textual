@@ -25,7 +25,7 @@ public struct AttributedStringMarkdownParser: MarkupParser {
   public func attributedString(for input: String) throws -> AttributedString {
     try processor.expand(
       AttributedString(
-        markdown: input,
+        markdown: Self.neutralizeSingleTildes(input, inlineOnly: options.interpretedSyntax != .full),
         including: \.textual,
         options: options,
         baseURL: baseURL
