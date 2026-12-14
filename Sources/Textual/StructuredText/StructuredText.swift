@@ -217,7 +217,7 @@ extension StructuredText {
     // `AttributedString(markdown:)`. Constructing it directly (rather than through the @MainActor
     // `MarkupParser` protocol method) keeps prewarm callable off the main thread.
     guard let parsed = try? AttributedString(
-      markdown: markdown,
+      markdown: AttributedStringMarkdownParser.neutralizeSingleTildes(markdown),
       including: \.textual,
       options: .init(),
       baseURL: nil
