@@ -38,7 +38,9 @@ extension StructuredText {
       var start = content.startIndex
       for run in content.runs where run.inlinePresentationIntent?.contains(.softBreak) == true {
         result.append(AttributedString(content[start..<run.range.lowerBound]))
-        result.append(AttributedString("\n", attributes: run.attributes))
+        var attributes = run.attributes
+        attributes.inlinePresentationIntent?.remove(.softBreak)
+        result.append(AttributedString("\n", attributes: attributes))
         start = run.range.upperBound
       }
       if start == content.startIndex { return AttributedString(content) }
