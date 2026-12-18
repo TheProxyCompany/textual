@@ -181,7 +181,7 @@ struct PlainTextFormatterTests {
     let result = formatter.plainText()
 
     // then
-    #expect(result == "  This is a quote.")
+    #expect(result == "This is a quote.")
   }
 
   @Test func blockQuoteWithParagraphs() throws {
@@ -202,7 +202,7 @@ struct PlainTextFormatterTests {
     let result = formatter.plainText()
 
     // then
-    #expect(result == "Before quote.\n\n  This is a quote.\n\nAfter quote.")
+    #expect(result == "Before quote.\n\nThis is a quote.\n\nAfter quote.")
   }
 
   // MARK: - Code Blocks
