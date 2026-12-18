@@ -164,7 +164,7 @@ import Testing
                 #expect(try bluePixelCount(in: gutter) == 0)
             }
 
-            let copied = "  First quoted paragraph that is long enough to wrap onto a second line inside the quote box.\n\n    1. First step\n    2. Second step\n    3. Third step"
+            let copied = "First quoted paragraph that is long enough to wrap onto a second line inside the quote box.\n\n  1. First step\n  2. Second step\n  3. Third step"
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             #expect(interaction.tryToPerform(#selector(NSText.copy(_:)), with: nil))
