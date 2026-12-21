@@ -30,10 +30,13 @@
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
 
+    private static let linkDragThreshold: CGFloat = 4.0
+
     private var dragAnchorRange: TextRange?
     private var selectionGranularity: SelectionGranularity = .character
     private var selectionAnchor: TextPosition?
     private var pendingLinkURL: URL?
+    private var mouseDownLocation: CGPoint?
 
     init(
       model: TextSelectionModel,
@@ -89,6 +92,7 @@
       window?.makeFirstResponder(self)
       let location = convert(event.locationInWindow, from: nil)
       pendingLinkURL = nil
+      mouseDownLocation = nil
 
       if event.modifierFlags.contains(.shift), let existingRange = model.selectedRange {
         let anchor = selectionAnchor ?? existingRange.start
@@ -103,6 +107,7 @@
       switch event.clickCount {
       case 1:
         pendingLinkURL = model.url(for: location)
+        mouseDownLocation = pendingLinkURL != nil ? location : nil
         resetSelection()
         selectionGranularity = .character
         if let position = model.closestPosition(to: location) {
@@ -137,13 +142,20 @@
     }
 
     override func mouseDragged(with event: NSEvent) {
-      pendingLinkURL = nil
       let location = convert(event.locationInWindow, from: nil)
+      if pendingLinkURL != nil, let down = mouseDownLocation {
+        if hypot(location.x - down.x, location.y - down.y) < Self.linkDragThreshold {
+          return
+        }
+      }
+      pendingLinkURL = nil
+      mouseDownLocation = nil
       extendSelection(to: location)
       autoscroll(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
+      mouseDownLocation = nil
       if let url = pendingLinkURL, model.selectedRange?.isCollapsed ?? true {
         openURL(url)
       }
