@@ -356,6 +356,19 @@ struct PlainTextFormatterTests {
     #expect(result == "Here is a paragraph.\n\n  • Item 1\n  • Item 2")
   }
 
+  @Test func adjacentHardLineBreaks() throws {
+    // given
+    let formatter = try Formatter(
+      NSAttributedString(markdown: "A\\\n\\\nC")
+    )
+
+    // when
+    let result = formatter.plainText()
+
+    // then
+    #expect(result == "A\n\nC")
+  }
+
   @Test func emptyString() throws {
     // given
     let formatter = Formatter(NSAttributedString())
