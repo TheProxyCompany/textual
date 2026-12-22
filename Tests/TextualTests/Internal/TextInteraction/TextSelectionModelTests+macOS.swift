@@ -168,7 +168,9 @@
           affinity: .upstream
         )
       )
-      let rects = model.selectionRects(for: range, containerWidth: 400)
+      let rects = model.selectionRects(
+        for: range, containers: [CGRect(x: 0, y: 0, width: 400, height: 400)]
+      )
       let firstLineRect = try #require(rects.first)
       #expect(firstLineRect.rect.maxX == 400)
     }

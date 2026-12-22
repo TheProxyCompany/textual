@@ -24,7 +24,7 @@ extension Formatter.InlineNode {
     case .link(_, let children):
       return children.renderPlainText()
     case .lineBreak:
-      return " "
+      return "\n"
     case .attachment(let attachment):
       return attachment.description
     }
@@ -56,7 +56,7 @@ extension Formatter.BlockNode {
       return code.indented(indentationLevel)
     case .blockQuote(let children):
       return children.renderPlainText(
-        indentationLevel: indentationLevel + 1, tightSpacing: tightSpacing)
+        indentationLevel: indentationLevel, tightSpacing: tightSpacing)
     case .table(_, let children):
       return children.renderPlainText(indentationLevel: indentationLevel)
     case .thematicBreak:

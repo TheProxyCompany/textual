@@ -181,7 +181,7 @@ struct PlainTextFormatterTests {
     let result = formatter.plainText()
 
     // then
-    #expect(result == "  This is a quote.")
+    #expect(result == "This is a quote.")
   }
 
   @Test func blockQuoteWithParagraphs() throws {
@@ -202,7 +202,7 @@ struct PlainTextFormatterTests {
     let result = formatter.plainText()
 
     // then
-    #expect(result == "Before quote.\n\n  This is a quote.\n\nAfter quote.")
+    #expect(result == "Before quote.\n\nThis is a quote.\n\nAfter quote.")
   }
 
   // MARK: - Code Blocks
@@ -354,6 +354,19 @@ struct PlainTextFormatterTests {
 
     // then
     #expect(result == "Here is a paragraph.\n\n  • Item 1\n  • Item 2")
+  }
+
+  @Test func adjacentHardLineBreaks() throws {
+    // given
+    let formatter = try Formatter(
+      NSAttributedString(markdown: "A\\\n\\\nC")
+    )
+
+    // when
+    let result = formatter.plainText()
+
+    // then
+    #expect(result == "A\n\nC")
   }
 
   @Test func emptyString() throws {

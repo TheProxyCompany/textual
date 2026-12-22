@@ -10,6 +10,10 @@
   // direction (to avoid breaking RTL selection into multiple rectangles), then trims the leading
   // and trailing spans to caret positions. Finally, it “inflates” per-line rectangles to fill any
   // vertical gaps between lines so selection highlights appear as a single block.
+  //
+  // Callers that draw the highlight pass the containers the text lives in: the whole view, plus
+  // any inset region like a block quote. Every selected line but the last then extends to the
+  // trailing edge of the innermost container that holds its layout, the way `NSTextView` does.
 
   extension TextLayoutCollection {
     func selectionRects(for range: TextRange, layout: Text.Layout) -> [TextSelectionRect] {
@@ -27,7 +31,7 @@
       }
     }
 
-    func selectionRects(for range: TextRange, containerWidth: CGFloat? = nil) -> [TextSelectionRect] {
+    func selectionRects(for range: TextRange, containers: [CGRect] = []) -> [TextSelectionRect] {
       guard !range.isCollapsed else { return [] }
 
       let startX = self.caretRect(for: range.start).minX
@@ -56,7 +60,7 @@
             startX: startX,
             endX: endX,
             isMultiLineSelection: isMultiLineSelection,
-            containerWidth: containerWidth
+            container: containers.innermost(holding: layouts[indexPath.layout].frame)
           )
         }
 
@@ -86,7 +90,7 @@
       let startX: CGFloat
       let endX: CGFloat
       let isMultiLineSelection: Bool
-      let containerWidth: CGFloat?
+      let container: CGRect?
 
       private var lines: [[TextSelectionRect]] = []
       private var currentLine: Int?
@@ -98,14 +102,14 @@
         startX: CGFloat,
         endX: CGFloat,
         isMultiLineSelection: Bool,
-        containerWidth: CGFloat?
+        container: CGRect?
       ) {
         self.start = start
         self.end = end
         self.startX = startX
         self.endX = endX
         self.isMultiLineSelection = isMultiLineSelection
-        self.containerWidth = containerWidth
+        self.container = container
       }
 
       mutating func appendRect(_ rect: CGRect, layoutDirection: LayoutDirection, line: Int) {
@@ -152,14 +156,14 @@
         }
 
         let isLastSelectedLine = (end?.line == currentLine)
-        if isMultiLineSelection && !isLastSelectedLine, let containerWidth, containerWidth > 0 {
+        if isMultiLineSelection && !isLastSelectedLine, let container {
           let lastIdx = currentLineRects.index(before: currentLineRects.endIndex)
           if currentLineRects[lastIdx].layoutDirection == .leftToRight {
-            let extendedMaxX = max(currentLineRects[lastIdx].rect.maxX, containerWidth)
+            let extendedMaxX = max(currentLineRects[lastIdx].rect.maxX, container.maxX)
             currentLineRects[lastIdx].rect.size.width =
               extendedMaxX - currentLineRects[lastIdx].rect.minX
           } else {
-            let extendedMinX = min(currentLineRects[lastIdx].rect.minX, 0)
+            let extendedMinX = min(currentLineRects[lastIdx].rect.minX, container.minX)
             currentLineRects[lastIdx].rect.size.width =
               currentLineRects[lastIdx].rect.maxX - extendedMinX
             currentLineRects[lastIdx].rect.origin.x = extendedMinX
@@ -170,6 +174,15 @@
         currentLineRects.removeAll(keepingCapacity: true)
         self.currentLine = nil
       }
+    }
+  }
+
+  extension Array where Element == CGRect {
+    fileprivate func innermost(holding frame: CGRect) -> CGRect? {
+      let center = CGPoint(x: frame.midX, y: frame.midY)
+      return self
+        .filter { $0.contains(center) }
+        .min { $0.width * $0.height < $1.width * $1.height }
     }
   }
 
