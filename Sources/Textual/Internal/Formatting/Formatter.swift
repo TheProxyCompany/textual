@@ -315,9 +315,15 @@ extension Formatter.Block.Container {
 
 extension Formatter.Block.Leaf {
   var inlineNodes: [Formatter.InlineNode] {
-    self.attributedString.runs
-      .map { self.attributedString[$0.range] }
-      .map(Formatter.InlineNode.init)
+    self.attributedString.runs.flatMap { run -> [Formatter.InlineNode] in
+      let substring = self.attributedString[run.range]
+      let intent = substring.inlinePresentationIntent ?? []
+      if substring.textual.attachment == nil && intent.contains(.lineBreak) {
+        let count = max(1, substring.characters.count)
+        return Array(repeating: Formatter.InlineNode(substring), count: count)
+      }
+      return [Formatter.InlineNode(substring)]
+    }
   }
 }
 

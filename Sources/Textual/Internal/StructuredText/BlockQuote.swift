@@ -19,6 +19,18 @@ extension StructuredText {
             parent: intent,
             content: content
           )
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .environment(\.isInsideBlockQuote, true)
+          // Keep the selection highlight inside the quote, whatever the style insets it by
+          .background(
+            GeometryReader { geometry in
+              Color.clear
+                .preference(
+                  key: TextInteractionFramesKey.self,
+                  value: .init(containers: [geometry.frame(in: .textContainer)])
+                )
+            }
+          )
         ),
         indentationLevel: indentationLevel
       )
@@ -31,4 +43,8 @@ extension StructuredText {
       content.runs.first?.presentationIntent?.indentationLevel ?? 0
     }
   }
+}
+
+extension EnvironmentValues {
+  @Entry var isInsideBlockQuote = false
 }
