@@ -9,7 +9,7 @@ import SwiftUI
 ///
 /// ```swift
 /// InlineText(
-///   markdown: "**Working late** has been surprisingly fun—_even when the build fails_."
+///   markdown: "**Working late** has been surprisingly fun, _even when the build fails_."
 /// )
 /// ```
 ///
@@ -147,7 +147,7 @@ extension InlineText {
   public init(
     markdown: String,
     baseURL: URL? = nil,
-    syntaxExtensions: [AttributedStringMarkdownParser.SyntaxExtension] = []
+    syntaxExtensions: [AttributedStringMarkdownParser.SyntaxExtension] = [.math]
   ) {
     self.init(
       markdown,
@@ -167,7 +167,7 @@ extension InlineText {
   ScrollView {
     InlineText(
       markdown: """
-        **Working late on the new feature** has been surprisingly fun—_even when the build \
+        **Working late on the new feature** has been surprisingly fun, _even when the build \
         fails_ :confused_dog:, a quick refactor usually gets things back on track :doge:, \
         and when it doesn’t, I just roll with it :dogroll: until the solution finally \
         clicks (though sometimes I still end up a bit :sad_dog:).
