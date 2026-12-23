@@ -195,33 +195,68 @@ final class ParsedMarkupCache: @unchecked Sendable {
 }
 
 extension StructuredText {
-  /// Parses `markdown` with the default Markdown configuration and stores the result in the shared
-  /// cache under the same key `init(markdown:)` uses, so a later view creation is a cache hit.
+  fileprivate nonisolated static func markdownCacheKey(
+    markdown: String,
+    baseURL: URL?,
+    syntaxExtensions: [AttributedStringMarkdownParser.SyntaxExtension]
+  ) -> String? {
+    guard baseURL == nil else {
+      return nil
+    }
+    if syntaxExtensions.isEmpty {
+      return "\u{0000}plain\u{0000}" + markdown
+    }
+    var identifiers: [String] = []
+    identifiers.reserveCapacity(syntaxExtensions.count)
+    for ext in syntaxExtensions {
+      guard let id = ext.cacheIdentifier else {
+        return nil
+      }
+      if !identifiers.contains(id) {
+        identifiers.append(id)
+      }
+    }
+    if identifiers == ["math"] {
+      return markdown
+    }
+    return "\u{0000}" + identifiers.sorted().joined(separator: ",") + "\u{0000}" + markdown
+  }
+
+  /// Returns `true` when `markdown` contains at least one valid inline or block LaTeX math
+  /// expression outside code spans and currency prose.
+  public nonisolated static func containsMath(in markdown: String) -> Bool {
+    MarkdownMathPreprocessor.containsRenderableMath(in: markdown)
+  }
+
+  /// Parses `markdown` with the given Markdown configuration and stores the result in the shared
+  /// cache under the same key `init(markdown:baseURL:syntaxExtensions:)` uses, so a later view
+  /// creation is a cache hit.
   ///
   /// `AttributedString` is `Sendable` and the parse is pure, so callers may invoke this off the main
-  /// thread (e.g. `Task.detached`) to warm rows before they enter a list. The parse runs the SAME
-  /// default-config path as `init(markdown:)` (no `baseURL`, no syntax extensions), which is the only
-  /// configuration whose cache key is the raw markdown string; non-default configs are not cached and
-  /// this method has no effect for them.
+  /// thread (for example, `Task.detached`) to warm rows before they enter a list.
   ///
   /// - Returns: `true` when a value was produced and cached (or was already cached); `false` only if
-  ///   the parser threw.
+  ///   the parser threw or the syntax extensions are not cacheable.
   @discardableResult
-  public nonisolated static func prewarm(markdown: String) -> Bool {
-    let cacheKey = markdown
+  public nonisolated static func prewarm(
+    markdown: String,
+    syntaxExtensions: [AttributedStringMarkdownParser.SyntaxExtension] = [.math]
+  ) -> Bool {
+    guard let cacheKey = markdownCacheKey(
+      markdown: markdown,
+      baseURL: nil,
+      syntaxExtensions: syntaxExtensions
+    ) else {
+      return false
+    }
     if ParsedMarkupCache.shared.value(forKey: cacheKey) != nil {
       return true
     }
-    // Reproduce the default-config parse `init(markdown:)` caches: no baseURL and no syntax
-    // extensions, so the PatternProcessor pass is identity and the cached value is exactly this
-    // `AttributedString(markdown:)`. Constructing it directly (rather than through the @MainActor
-    // `MarkupParser` protocol method) keeps prewarm callable off the main thread.
-    guard let parsed = try? AttributedString(
-      markdown: markdown,
-      including: \.textual,
-      options: .init(),
-      baseURL: nil
-    ) else {
+    let parser = AttributedStringMarkdownParser(
+      baseURL: nil,
+      syntaxExtensions: syntaxExtensions
+    )
+    guard let parsed = try? parser.parse(markdown) else {
       return false
     }
     ParsedMarkupCache.shared.set(parsed, forKey: cacheKey)
@@ -236,23 +271,17 @@ extension StructuredText {
   /// - Parameters:
   ///   - markdown: The Markdown source to render.
   ///   - baseURL: A base URL used to resolve relative links and image URLs.
-  ///   - syntaxExtensions: Custom syntax extensions applied after markdown parsing.
-  ///
-  /// Math expressions are supported when you include `.math` in `syntaxExtensions`:
-  ///
-  /// ```swift
-  /// StructuredText(
-  ///   markdown: "The area is $A = \\pi r^2$.",
-  ///   syntaxExtensions: [.math]
-  /// )
-  /// ```
+  ///   - syntaxExtensions: Custom syntax extensions applied during markdown parsing (defaults to `[.math]`).
   public init(
     markdown: String,
     baseURL: URL? = nil,
-    syntaxExtensions: [AttributedStringMarkdownParser.SyntaxExtension] = []
+    syntaxExtensions: [AttributedStringMarkdownParser.SyntaxExtension] = [.math]
   ) {
-    let cacheKey: String? =
-      baseURL == nil && syntaxExtensions.isEmpty ? markdown : nil
+    let cacheKey = Self.markdownCacheKey(
+      markdown: markdown,
+      baseURL: baseURL,
+      syntaxExtensions: syntaxExtensions
+    )
     self.init(
       markdown,
       parser: .markdown(
