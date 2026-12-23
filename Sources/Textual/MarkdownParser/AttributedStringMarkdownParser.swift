@@ -23,9 +23,11 @@ public struct AttributedStringMarkdownParser: MarkupParser {
   }
 
   public func attributedString(for input: String) throws -> AttributedString {
-    try processor.expand(
+    let inlineOnly = options.interpretedSyntax != .full
+    let normalized = MarkdownStrongNormalizer.normalize(input, inlineOnly: inlineOnly)
+    return try processor.expand(
       AttributedString(
-        markdown: input,
+        markdown: normalized,
         including: \.textual,
         options: options,
         baseURL: baseURL
