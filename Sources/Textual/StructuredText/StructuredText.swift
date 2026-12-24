@@ -195,6 +195,16 @@ final class ParsedMarkupCache: @unchecked Sendable {
 }
 
 extension StructuredText {
+  /// Unwraps single-backtick inline code spans whose entire content is one Markdown link
+  /// (`[label](http://...)`, `[label](https://...)`, `[label](mailto:...)`, or `[label](proxy://...)`),
+  /// leaving code blocks, multi-backtick spans, images, mixed code spans, and unclosed backticks untouched.
+  public nonisolated static func unwrapBacktickedLinks(
+    _ input: String,
+    inlineOnly: Bool = false
+  ) -> String {
+    BacktickedLinkUnwrapper.unwrap(input, inlineOnly: inlineOnly)
+  }
+
   /// Parses `markdown` with the default Markdown configuration and stores the result in the shared
   /// cache under the same key `init(markdown:)` uses, so a later view creation is a cache hit.
   ///
@@ -216,8 +226,9 @@ extension StructuredText {
     // extensions, so the PatternProcessor pass is identity and the cached value is exactly this
     // `AttributedString(markdown:)`. Constructing it directly (rather than through the @MainActor
     // `MarkupParser` protocol method) keeps prewarm callable off the main thread.
+    let normalized = BacktickedLinkUnwrapper.unwrap(markdown, inlineOnly: false)
     guard let parsed = try? AttributedString(
-      markdown: markdown,
+      markdown: normalized,
       including: \.textual,
       options: .init(),
       baseURL: nil
