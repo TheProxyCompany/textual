@@ -25,6 +25,7 @@
           coordinator?.modelDidSelectText(self)
         }
         selectionDidChange?()
+        interactionSelectionDidChange?()
       }
     }
 
@@ -33,6 +34,9 @@
 
     @ObservationIgnored
     var selectionDidChange: (() -> Void)?
+
+    @ObservationIgnored
+    var interactionSelectionDidChange: (() -> Void)?
 
     @ObservationIgnored
     var layoutDidChange: (() -> Void)?
