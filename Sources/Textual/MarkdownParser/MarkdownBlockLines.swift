@@ -14,7 +14,7 @@ extension TildeScanner {
     var fence: (marker: UInt8, count: Int)?
     var fenceIndent = 0
     var htmlBlock: HTMLBlock?
-    enum Container { case quote, list(Int) }
+    enum Container { case quote, list(width: Int, emptyFirstLine: Bool) }
     var containers: [Container] = []
     var quotes: [Int] = []
     var paragraph = false
@@ -48,10 +48,13 @@ extension TildeScanner {
       matching: while matched < containers.count {
         if i == end {
           matched = quoteCount < quotes.count ? quotes[quoteCount] : containers.count
+          if matched > 0, case .list(_, true) = containers[matched - 1] { matched -= 1 }
           break
         }
         switch containers[matched] {
-        case .list(let width) where indent >= width: indent -= width
+        case .list(let width, let empty) where indent >= width:
+          indent -= width
+          if empty { containers[matched] = .list(width: width, emptyFirstLine: false) }
         case .quote where indent < 4 && bytes[i] == 62:
           consumeQuote()
           quoteCount += 1
@@ -59,7 +62,8 @@ extension TildeScanner {
         }
         matched += 1
       }
-      if matched < containers.count {
+      let lostContainer = matched < containers.count
+      if lostContainer {
         containers.removeSubrange(matched...)
         quotes.removeSubrange(quoteCount...)
         fence = nil
@@ -68,11 +72,17 @@ extension TildeScanner {
       var thematicFail = start
       while fence == nil && htmlBlock == nil && i < end {
         guard indent < 4 else { break }
+        let interrupts = paragraph && !boundary && !lostContainer
+        if interrupts && setextUnderline(i, end) { break }
         if bytes[i] == 62 {
           quotes.append(containers.count)
           containers.append(.quote)
           consumeQuote()
         } else if !isThematicBreak(i, end, &thematicFail), let after = listMarkerEnd(i, end) {
+          if interrupts {
+            if spaces(after, end) == end { break }
+            if digit(bytes[i]), Int(String(decoding: bytes[i..<(after - 1)], as: UTF8.self)) != 1 { break }
+          }
           let width = indent + after - i
           column += after - i
           i = after
@@ -80,9 +90,9 @@ extension TildeScanner {
           contentColumn = column
           indent = 0
           skipIndent()
-          let padding = indent > 4 ? 1 : indent
-          containers.append(.list(width + padding))
-          indent -= padding
+          let padding = i == end || indent > 4 ? 1 : indent
+          containers.append(.list(width: width + padding, emptyFirstLine: i == end))
+          indent = max(0, indent - padding)
         } else {
           break
         }

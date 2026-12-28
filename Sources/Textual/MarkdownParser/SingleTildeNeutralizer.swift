@@ -74,7 +74,7 @@ struct TildeScanner {
     default: return nil
     }
     i += 1
-    return i < end && (bytes[i] == 32 || bytes[i] == 9) ? i : nil
+    return i == end || bytes[i] == 32 || bytes[i] == 9 ? i : nil
   }
 
   enum HTMLBlock { case closeTag([UInt8]), marker([UInt8]), blank }
@@ -101,11 +101,18 @@ struct TildeScanner {
   }
 
   func htmlBlockClosed(_ block: HTMLBlock, in range: Range<Int>, blank: Bool) -> Bool {
+    let needle: [UInt8], mask: UInt8
     switch block {
-    case .closeTag(let needle): return bytes[range].lazy.map { $0 | 32 }.contains(needle)
-    case .marker(let needle): return bytes[range].contains(needle)
+    case .closeTag(let tag): needle = tag; mask = 32
+    case .marker(let marker): needle = marker; mask = 0
     case .blank: return blank
     }
+    guard range.count >= needle.count else { return false }
+    search: for j in range.lowerBound...(range.upperBound - needle.count) where bytes[j] == needle[0] {
+      for k in 1..<needle.count where bytes[j + k] | mask != needle[k] { continue search }
+      return true
+    }
+    return false
   }
 
   func escaped(_ i: Int, _ end: Int) -> Bool {
@@ -273,23 +280,27 @@ struct TildeScanner {
       guard start >= rejected, prev <= 32 || [40, 42, 95, 126].contains(prev), bytes[start + 1] | 32 == 119,
         bytes[start + 2] | 32 == 119, bytes[start + 3] == 46 else { return nil }
       bodyStart = start + 4
-      // Foundation counts the dot in www. itself. Only the last two labels forbid underscores.
-      var host = bytes[bodyStart..<end].makeIterator(), decoder = UTF8(), offset = bodyStart
-      var label = 0, underscore = -2, hasName = false
-      while case .scalarValue(let scalar) = decoder.decode(&host) {
-        offset += scalar.utf8.count
-        if scalar == "." { label += 1; continue }
-        if scalar == "_" { underscore = label }
-        if scalar.isASCII {
-          let b = UInt8(scalar.value)
-          guard letter(b) || digit(b) || [36, 43, 45, 61, 94, 95, 124, 126].contains(b) else { break }
-        } else if CharacterSet.punctuationCharacters.contains(scalar) || scalar.properties.isWhitespace
-          || scalar.properties.generalCategory == .control { break }
-        hasName = true
-      }
-      if label - underscore < 2 { rejected = offset - 1; return nil }
-      guard hasName else { return nil }
     }
+    guard bodyStart > rejected else { return nil }
+    var host = bytes[bodyStart..<end].makeIterator(), decoder = UTF8(), offset = bodyStart
+    var hasName = lead == 119
+    var label = hasName ? 1 : 0, underscoreLabel = -2, lastUnderscore = 0
+    while case .scalarValue(let scalar) = decoder.decode(&host) {
+      if scalar.isASCII {
+        let b = UInt8(scalar.value)
+        if !letter(b) && !digit(b) {
+          guard hasName else { return nil }
+          if b == 46 { label += 1 }
+          else if b == 95 { underscoreLabel = label; lastUnderscore = offset }
+          else if ![36, 43, 45, 61, 64, 94, 124, 126].contains(b) { break }
+        }
+      } else if CharacterSet.punctuationCharacters.contains(scalar) || scalar.properties.isWhitespace
+        || scalar.properties.generalCategory == .control { break }
+      hasName = true
+      offset += scalar.utf8.count
+    }
+    if label - underscoreLabel < 2 { rejected = lastUnderscore; return nil }
+    guard hasName else { return nil }
     var i = bodyStart, depth = 0
     while i < end && bytes[i] > 32 && bytes[i] != 60 {
       if bytes[i] == 40 { depth += 1 }
@@ -326,7 +337,9 @@ struct TildeScanner {
     }
     // Resolve labels before deciding which URL-like text is bare.
     var noClosingComment = false, links = Links()
-    var brackets: [Int] = [], labels: [Int: Int] = [:], jumps: [Range<Int>] = []
+    var brackets: [(open: Int, isImage: Bool)] = []
+    var firstActiveLink = range.lowerBound, imageBracket = -1
+    var labels: [Int: Int] = [:], jumps: [Range<Int>] = []
     var i = range.lowerBound
     while i < end {
       let start = i
@@ -337,12 +350,16 @@ struct TildeScanner {
         while let next = ticks[length]?.last, next < after { ticks[length]?.removeLast() }
         i = (ticks[length]?.last).map { $0 + length } ?? after
       case 60: i = tag(i + 1, end, &noClosingComment) ?? i + 1
-      case 91: brackets.append(i); i += 1
+      case 33: imageBracket = i + 1; i += 1
+      case 91: brackets.append((i, i == imageBracket)); i += 1
       case 93:
-        if let open = brackets.popLast(), i + 1 < end, bytes[i + 1] == 40,
+        if let top = brackets.popLast(), top.isImage || top.open >= firstActiveLink,
+          i + 1 < end, bytes[i + 1] == 40,
           let after = destination(i + 1, end, &links)
         {
-          labels[open] = i
+          // A link deactivates preceding links, not images. Avoid rescanning the stack.
+          if !top.isImage { firstActiveLink = after }
+          labels[top.open] = i
           i = after
         } else {
           i += 1
