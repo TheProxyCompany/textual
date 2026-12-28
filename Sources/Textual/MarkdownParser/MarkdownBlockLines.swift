@@ -6,10 +6,48 @@ extension AttributedStringMarkdownParser {
     var scanner = TildeScanner(bytes: Array(input.utf8))
     withoutActuallyEscaping(visit) { scanner.scanBlocks(visit: $0) }
   }
+
+  public enum MarkdownSegment: Sendable, Equatable {
+    case prose(String)
+    case codeBlock(info: String, content: String)
+  }
+
+  /// Preserves source Markdown outside fences. Returns nil for an unfenced document.
+  public nonisolated static func fencedSegments(in input: String) -> [MarkdownSegment]? {
+    guard input.utf8.contains(96) || input.utf8.contains(126),
+      input.contains("```") || input.contains("~~~")
+    else { return nil }
+
+    var scanner = TildeScanner(bytes: Array(input.utf8))
+    var segments: [MarkdownSegment] = []
+    var info: String?
+    var lines: [String] = []
+    func flush() {
+      if let info {
+        segments.append(.codeBlock(info: info, content: lines.joined(separator: "\n")))
+      } else if !lines.isEmpty {
+        segments.append(.prose(lines.joined(separator: "\n")))
+      }
+      lines.removeAll(keepingCapacity: true)
+    }
+    scanner.scanBlocks(
+      visit: { line, _ in lines.append(line) },
+      fenceBoundary: { next in
+        flush()
+        info = next
+      }
+    )
+    guard info != nil || !segments.isEmpty else { return nil }
+    flush()
+    return segments
+  }
 }
 
 extension TildeScanner {
-  mutating func scanBlocks(visit: ((String, Bool) -> Void)? = nil) {
+  mutating func scanBlocks(
+    visit: ((String, Bool) -> Void)? = nil,
+    fenceBoundary: ((String?) -> Void)? = nil
+  ) {
     var start = 0, prose = 0
     var fence: (marker: UInt8, count: Int)?
     var fenceIndent = 0
@@ -66,6 +104,7 @@ extension TildeScanner {
       if lostContainer {
         containers.removeSubrange(matched...)
         quotes.removeSubrange(quoteCount...)
+        if fence != nil { fenceBoundary?(nil) }
         fence = nil
         htmlBlock = nil
       }
@@ -109,7 +148,10 @@ extension TildeScanner {
         literal = true
         if !indented && marker == open.marker {
           let after = run(marker, from: body, to: end)
-          if after - body >= open.count && spaces(after, end) == end { fence = nil }
+          if after - body >= open.count && spaces(after, end) == end {
+            fenceBoundary?(nil)
+            fence = nil
+          }
         }
       } else if let open = htmlBlock {
         literal = true
@@ -119,6 +161,7 @@ extension TildeScanner {
       } else if !indented && (marker == 96 || marker == 126) {
         let after = run(marker, from: body, to: end)
         if after - body >= 3 && (marker != 96 || !bytes[after..<end].contains(96)) {
+          fenceBoundary?(String(decoding: bytes[after..<end], as: UTF8.self))
           fenceIndent = indent
           fence = (marker, after - body)
           literal = true
@@ -135,7 +178,7 @@ extension TildeScanner {
         if !htmlBlockClosed(open, in: body..<end, blank: false) { htmlBlock = open }
       }
       if let visit {
-        if (insideFence && fence != nil) || indentedCode {
+        if (insideFence && fence != nil) || (indentedCode && fenceBoundary == nil) {
           let strip = indentedCode ? 4 : fenceIndent
           let target = column - max(0, indent - strip)
           while content < body && contentColumn < target {
