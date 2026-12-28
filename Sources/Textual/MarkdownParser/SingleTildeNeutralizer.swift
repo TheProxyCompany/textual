@@ -19,6 +19,15 @@ extension AttributedStringMarkdownParser {
 }
 
 private struct TildeScanner {
+  private static let htmlBlockTags: Set<String> = [
+    "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center",
+    "col", "colgroup", "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset",
+    "figcaption", "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5",
+    "h6", "head", "header", "hr", "html", "iframe", "legend", "li", "link", "main", "menu",
+    "menuitem", "nav", "noframes", "ol", "optgroup", "option", "p", "param", "search", "section",
+    "summary", "table", "tbody", "td", "tfoot", "th", "thead", "title", "tr", "track", "ul",
+  ]
+
   let bytes: [UInt8]
   var output: [UInt8] = []
   var copied = 0
@@ -42,6 +51,33 @@ private struct TildeScanner {
     return i + (bytes[i] == 13 && i + 1 < end && bytes[i + 1] == 10 ? 2 : 1)
   }
 
+  func isThematicBreak(
+    _ start: Int, _ end: Int, _ fail: inout (marker: UInt8, index: Int)
+  ) -> Bool {
+    guard start < end else { return false }
+    let marker = bytes[start]
+    guard marker == 45 || marker == 42 || marker == 95 else { return false }
+    if fail.marker == marker && start <= fail.index { return false }
+    var count = 0
+    for j in start..<end {
+      let b = bytes[j]
+      if b == marker {
+        count += 1
+      } else if b != 32 && b != 9 {
+        fail = (marker, j)
+        return false
+      }
+    }
+    if count >= 3 { return true }
+    fail = (marker, end)
+    return false
+  }
+
+  func setextUnderline(_ start: Int, _ end: Int) -> Bool {
+    guard start < end, bytes[start] == 61 || bytes[start] == 45 else { return false }
+    return spaces(run(bytes[start], from: start, to: end), end) == end
+  }
+
   func listMarkerEnd(_ start: Int, _ end: Int) -> Int? {
     var i = start
     switch bytes[i] {
@@ -57,10 +93,69 @@ private struct TildeScanner {
     return next - i > 4 ? i + 1 : next
   }
 
+  enum HTMLBlock {
+    case closeTag([UInt8])
+    case marker([UInt8])
+    case blank
+  }
+
+  func containsBytes(_ needle: [UInt8], in range: Range<Int>, foldCase: Bool = false) -> Bool {
+    let n = needle.count
+    guard n > 0, range.count >= n else { return false }
+    for i in range.lowerBound...(range.upperBound - n) {
+      var j = 0
+      while j < n {
+        let b = bytes[i + j]
+        if (foldCase && (65...90).contains(b) ? b | 32 : b) != needle[j] { break }
+        j += 1
+      }
+      if j == n { return true }
+    }
+    return false
+  }
+
+  func htmlBlockStart(_ start: Int, _ end: Int) -> HTMLBlock? {
+    guard start + 1 < end, bytes[start] == 60 else { return nil }
+    let slice = bytes[(start + 1)..<end]
+    if slice.starts(with: "!--".utf8) { return .marker(Array("-->".utf8)) }
+    if slice.starts(with: "?".utf8) { return .marker(Array("?>".utf8)) }
+    if slice.starts(with: "![CDATA[".utf8) { return .marker(Array("]]>".utf8)) }
+    if bytes[start + 1] == 33, start + 2 < end, (97...122).contains(bytes[start + 2] | 32) {
+      return .marker([62])
+    }
+    let closing = bytes[start + 1] == 47
+    var i = start + (closing ? 2 : 1)
+    let nameStart = i
+    while i < end && ((97...122).contains(bytes[i] | 32) || (48...57).contains(bytes[i])) {
+      i += 1
+    }
+    guard i > nameStart, i - nameStart <= 10 else { return nil }
+    let next = i < end ? bytes[i] : 0
+    let name = String(decoding: bytes[nameStart..<i], as: UTF8.self).lowercased()
+    if !closing, next == 0 || next == 32 || next == 9 || next == 62,
+      name == "pre" || name == "script" || name == "style" || name == "textarea"
+    {
+      return .closeTag(Array("</\(name)>".utf8))
+    }
+    let delim =
+      next == 0 || next == 32 || next == 9 || next == 62
+      || (next == 47 && i + 1 < end && bytes[i + 1] == 62)
+    return delim && Self.htmlBlockTags.contains(name) ? .blank : nil
+  }
+
+  func htmlBlockClosed(_ block: HTMLBlock, in range: Range<Int>, blank: Bool) -> Bool {
+    switch block {
+    case .closeTag(let needle): return containsBytes(needle, in: range, foldCase: true)
+    case .marker(let needle): return containsBytes(needle, in: range)
+    case .blank: return blank
+    }
+  }
+
   mutating func scanBlocks() {
     var start = 0
     var prose = 0
     var fence: (marker: UInt8, count: Int)?
+    var htmlBlock: HTMLBlock?
     enum Container {
       case quote
       case list(Int)
@@ -78,8 +173,7 @@ private struct TildeScanner {
       var boundary = false
       while true {
         let body = run(32, from: i, to: end)
-        let blank = spaces(body, end) == end
-        if blank {
+        if spaces(body, end) == end {
           matched = quoteCount < quotes.count ? quotes[quoteCount] : containers.count
           i = end
           break
@@ -90,14 +184,14 @@ private struct TildeScanner {
           matched += 1
           i += indent
         }
-        if body - i < 4, bytes[body] == 62 {
-          if matched < containers.count, case .quote = containers[matched] {
-            matched += 1
-            quoteCount += 1
-            i = body + 1
-            if i < end && bytes[i] == 32 { i += 1 }
-            continue
-          }
+        if body - i < 4, bytes[body] == 62, matched < containers.count,
+          case .quote = containers[matched]
+        {
+          matched += 1
+          quoteCount += 1
+          i = body + 1
+          if i < end && bytes[i] == 32 { i += 1 }
+          continue
         }
         break
       }
@@ -105,8 +199,10 @@ private struct TildeScanner {
         containers.removeSubrange(matched...)
         quotes.removeSubrange(quoteCount...)
         fence = nil
+        htmlBlock = nil
       }
-      while fence == nil && i < end {
+      var thematicFail: (marker: UInt8, index: Int) = (0, -1)
+      while fence == nil && htmlBlock == nil && i < end {
         let body = run(32, from: i, to: end)
         guard body - i < 4, body < end else { break }
         if bytes[body] == 62 {
@@ -114,7 +210,7 @@ private struct TildeScanner {
           containers.append(.quote)
           i = body + 1
           if i < end && bytes[i] == 32 { i += 1 }
-        } else if let after = listMarkerEnd(body, end) {
+        } else if !isThematicBreak(body, end, &thematicFail), let after = listMarkerEnd(body, end) {
           containers.append(.list(after - i))
           i = after
         } else {
@@ -126,7 +222,8 @@ private struct TildeScanner {
       let body = run(32, from: i, to: end)
       let marker = body < end ? bytes[body] : 0
       let indented = body - i >= 4 || marker == 9
-      var literal = spaces(body, end) == end
+      let isBlank = spaces(body, end) == end
+      var literal = isBlank
       var heading = false
       if let open = fence {
         literal = true
@@ -134,6 +231,9 @@ private struct TildeScanner {
           let after = run(marker, from: body, to: end)
           if after - body >= open.count && spaces(after, end) == end { fence = nil }
         }
+      } else if let open = htmlBlock {
+        literal = true
+        if htmlBlockClosed(open, in: i..<end, blank: isBlank) { htmlBlock = nil }
       } else if !paragraph && indented {
         literal = true
       } else if !indented && (marker == 96 || marker == 126) {
@@ -145,8 +245,13 @@ private struct TildeScanner {
       } else if !indented && marker == 35 {
         let after = run(marker, from: body, to: end)
         heading = after - body <= 6 && (after == end || spaces(after, end) > after)
-      } else if !paragraph && marker == 91 {
-        literal = reference(body, end)
+      } else if !indented
+        && ((paragraph && setextUnderline(body, end)) || isThematicBreak(body, end, &thematicFail))
+      {
+        literal = true
+      } else if !indented && marker == 60, let open = htmlBlockStart(body, end) {
+        literal = true
+        if !htmlBlockClosed(open, in: body..<end, blank: false) { htmlBlock = open }
       }
       if literal || heading || boundary {
         scanInline(prose..<start)
@@ -167,117 +272,11 @@ private struct TildeScanner {
     }
   }
 
-  func whitespace(_ start: Int, _ end: Int) -> Int {
-    let i = spaces(start, end)
-    guard i < end && newline(bytes[i]) else { return i }
-    return spaces(afterNewline(i, end), end)
-  }
-
-  func angleDestination(_ start: Int, _ end: Int) -> Int? {
-    var i = start + 1
-    while i < end {
-      if bytes[i] == 62 { return i + 1 }
-      if bytes[i] == 60 || newline(bytes[i]) { break }
-      i += escaped(i, end) ? 2 : 1
-    }
-    return nil
-  }
-
-  func title(_ start: Int, _ end: Int, _ horizons: inout [UInt8: Int]) -> Int? {
-    guard start < end else { return nil }
-    let opener = bytes[start]
-    guard opener == 34 || opener == 39 || opener == 40 else { return nil }
-    let closer: UInt8 = opener == 40 ? 41 : opener
-    var i = max(start + 1, horizons[closer] ?? 0)
-    while i < end && bytes[i] != closer && !newline(bytes[i]) {
-      i += escaped(i, end) ? 2 : 1
-    }
-    horizons[closer] = i
-    return i < end && bytes[i] == closer ? i + 1 : nil
-  }
-
-  func reference(_ start: Int, _ end: Int) -> Bool {
-    var i = start + 1
-    while i < end && bytes[i] != 93 {
-      if bytes[i] == 91 { return false }
-      i += escaped(i, end) ? 2 : 1
-    }
-    guard i + 1 < end, bytes[i + 1] == 58, spaces(start + 1, i) < i else { return false }
-    i = spaces(i + 2, end)
-    guard i < end else { return false }
-    if bytes[i] == 60 {
-      guard let after = angleDestination(i, end) else { return false }
-      i = after
-    } else {
-      var depth = 0
-      while i < end && bytes[i] > 32 {
-        if bytes[i] == 40 { depth += 1 }
-        if bytes[i] == 41 { depth -= 1 }
-        if depth < 0 || depth > 32 { return false }
-        i += escaped(i, end) ? 2 : 1
-      }
-      guard depth == 0 else { return false }
-    }
-    let next = spaces(i, end)
-    if next == end { return true }
-    var horizons: [UInt8: Int] = [:]
-    guard next > i, let after = title(next, end, &horizons) else { return false }
-    return spaces(after, end) == end
-  }
-
-  // Match nested parentheses once per token. Only the innermost unmatched
-  // opener can take a title at the following whitespace.
-  struct Links {
-    var until = 0
-    var pending = -1
-    var matches: [Int: Int] = [:]
-    var horizons: [UInt8: Int] = [:]
-  }
-
-  func destination(_ open: Int, _ end: Int, _ links: inout Links) -> Int? {
-    let start = whitespace(open + 1, end)
-    guard start < end else { return nil }
-    let after: Int
-    if bytes[start] == 60 {
-      guard let close = angleDestination(start, end) else { return nil }
-      after = close
-    } else {
-      if start >= links.until {
-        links.matches.removeAll()
-        var stack = [(open: open, depth: 0)]
-        var i = start
-        while i < end && bytes[i] > 32 {
-          if bytes[i] == 40 {
-            stack.append((i, 0))
-          } else if bytes[i] == 41, let top = stack.popLast() {
-            if top.depth <= 32 { links.matches[top.open] = i + 1 }
-            if stack.isEmpty {
-              links.until = i + 1
-              links.pending = -1
-              return links.matches[open]
-            }
-            let parent = stack.count - 1
-            stack[parent].depth = max(stack[parent].depth, top.depth + 1)
-          }
-          i += escaped(i, end) ? 2 : 1
-        }
-        links.until = i
-        links.pending = stack.last!.depth <= 32 ? stack.last!.open : -1
-      }
-      if let close = links.matches[open] { return close }
-      guard open == links.pending else { return nil }
-      after = links.until
-    }
-    var i = whitespace(after, end)
-    if i > after, let close = title(i, end, &links.horizons) { i = whitespace(close, end) }
-    return i < end && bytes[i] == 41 ? i + 1 : nil
-  }
-
   func tag(_ start: Int, _ end: Int, _ exhausted: inout Bool) -> Int? {
     guard start < end else { return nil }
     if bytes[start..<end].starts(with: "!--".utf8) {
       guard !exhausted else { return nil }
-      var i = start + 3
+      var i = start + 1
       while i + 2 < end {
         if bytes[i] == 45 && bytes[i + 1] == 45 && bytes[i + 2] == 62 { return i + 3 }
         i += 1
@@ -315,12 +314,63 @@ private struct TildeScanner {
     return nil
   }
 
-  func http(_ start: Int, _ end: Int) -> Bool {
-    guard start + 7 <= end, bytes[start + 1] | 32 == 116, bytes[start + 2] | 32 == 116,
-      bytes[start + 3] | 32 == 112
-    else { return false }
-    let colon = start + (bytes[start + 4] | 32 == 115 ? 5 : 4)
-    return bytes[colon..<end].starts(with: "://".utf8)
+  func autolinkEnd(_ start: Int, _ rangeStart: Int, _ end: Int) -> Int? {
+    let bodyStart: Int
+    let lead = bytes[start] | 32
+    if lead == 104 {
+      if start > rangeStart {
+        let prev = bytes[start - 1]
+        if (48...57).contains(prev) || (97...122).contains(prev | 32) || prev == 91 { return nil }
+      }
+      guard start + 8 <= end, bytes[start + 1] | 32 == 116, bytes[start + 2] | 32 == 116,
+        bytes[start + 3] | 32 == 112
+      else { return nil }
+      let colon = start + (bytes[start + 4] | 32 == 115 ? 5 : 4)
+      guard bytes[colon..<end].starts(with: "://".utf8) else { return nil }
+      bodyStart = colon + 3
+    } else if lead == 119 {
+      if start > rangeStart {
+        let prev = bytes[start - 1]
+        guard prev <= 32 || prev == 40 || prev == 42 || prev == 95 || prev == 126 else {
+          return nil
+        }
+      }
+      guard start + 6 <= end, bytes[start + 1] | 32 == 119, bytes[start + 2] | 32 == 119,
+        bytes[start + 3] == 46
+      else { return nil }
+      var d = start + 4
+      var hasDot = false
+      while d < end {
+        let b = bytes[d]
+        if b == 46 {
+          if d == start + 4 || bytes[d - 1] == 46 { break }
+          if d + 1 < end {
+            let n = bytes[d + 1]
+            if (97...122).contains(n | 32) || (48...57).contains(n) || n == 45 || n == 95 {
+              hasDot = true
+            }
+          }
+        } else if !((97...122).contains(b | 32) || (48...57).contains(b) || b == 45 || b == 95) {
+          break
+        }
+        d += 1
+      }
+      guard hasDot else { return nil }
+      bodyStart = start + 4
+    } else {
+      return nil
+    }
+    var i = bodyStart
+    var depth = 0
+    while i < end && bytes[i] > 32 && bytes[i] != 60 && bytes[i] != 62 {
+      if bytes[i] == 40 { depth += 1 }
+      if bytes[i] == 41 {
+        if depth == 0 { break }
+        depth -= 1
+      }
+      i += 1
+    }
+    return i > bodyStart ? i : nil
   }
 
   mutating func scanInline(_ range: Range<Int>) {
@@ -336,7 +386,6 @@ private struct TildeScanner {
       while cursor > range.lowerBound && bytes[cursor - 1] == 96 { cursor -= 1 }
       ticks[last - cursor + 1, default: []].append(cursor)
     }
-    var links = Links()
     var noClosingComment = false
     var i = range.lowerBound
     while i < end {
@@ -357,22 +406,8 @@ private struct TildeScanner {
         }
         i = after
       case 60: i = tag(i + 1, end, &noClosingComment) ?? i + 1
-      case 93 where i + 1 < end && bytes[i + 1] == 40:
-        i = destination(i + 1, end, &links) ?? i + 1
-      case 104, 72:
-        guard http(i, end) else {
-          i += 1
-          continue
-        }
-        var depth = 0
-        while i < end && bytes[i] > 32 && bytes[i] != 60 && bytes[i] != 62 {
-          if bytes[i] == 40 { depth += 1 }
-          if bytes[i] == 41 {
-            if depth == 0 { break }
-            depth -= 1
-          }
-          i += 1
-        }
+      case 104, 72, 119, 87:
+        i = autolinkEnd(i, range.lowerBound, end) ?? i + 1
       default: i += 1
       }
     }
