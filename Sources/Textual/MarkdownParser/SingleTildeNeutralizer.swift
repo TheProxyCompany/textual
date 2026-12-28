@@ -77,11 +77,7 @@ private struct TildeScanner {
     return i < end && (bytes[i] == 32 || bytes[i] == 9) ? i : nil
   }
 
-  enum HTMLBlock {
-    case closeTag([UInt8])
-    case marker([UInt8])
-    case blank
-  }
+  enum HTMLBlock { case closeTag([UInt8]), marker([UInt8]), blank }
 
   func htmlBlockStart(_ start: Int, _ end: Int, paragraph: Bool) -> HTMLBlock? {
     guard start + 1 < end, bytes[start] == 60 else { return nil }
@@ -254,10 +250,8 @@ private struct TildeScanner {
   }
 
   func title(_ start: Int, _ end: Int, _ horizons: inout [UInt8: Int]) -> Int? {
-    guard start < end else { return nil }
-    let opener = bytes[start]
-    guard opener == 34 || opener == 39 || opener == 40 else { return nil }
-    let closer: UInt8 = opener == 40 ? 41 : opener
+    guard start < end, [34, 39, 40].contains(bytes[start]) else { return nil }
+    let closer: UInt8 = bytes[start] == 40 ? 41 : bytes[start]
     var i = max(start + 1, horizons[closer] ?? 0)
     while i < end && bytes[i] != closer { i += escaped(i, end) ? 2 : 1 }
     horizons[closer] = i
@@ -380,32 +374,38 @@ private struct TildeScanner {
     return letter(bytes[start]) && (2...32).contains(scheme.count) && tag[scheme.endIndex...].first == 58 ? i + 1 : nil
   }
 
-  func autolinkEnd(_ start: Int, _ rangeStart: Int, _ end: Int) -> Int? {
+  func autolinkEnd(_ start: Int, _ rangeStart: Int, _ end: Int, _ rejected: inout Int) -> Int? {
     let bodyStart: Int
     let lead = bytes[start] | 32
+    let prev = start > rangeStart ? bytes[start - 1] : 0
+    guard start + 6 <= end else { return nil }
     if lead == 104 || lead == 102 {
-      if start > rangeStart {
-        let prev = bytes[start - 1]
-        if (48...57).contains(prev) || (97...122).contains(prev | 32) || prev == 91 { return nil }
-      }
-      guard start + 6 <= end, bytes[start + 1] | 32 == 116 else { return nil }
+      guard !digit(prev), !letter(prev), prev != 91, bytes[start + 1] | 32 == 116 else { return nil }
       let p = start + (lead == 102 ? 2 : 3)
       guard bytes[p - 1] | 32 == 116, bytes[p] | 32 == 112 else { return nil }
       let colon = p + (lead == 104 && bytes[p + 1] | 32 == 115 ? 2 : 1)
       guard bytes[colon..<end].starts(with: "://".utf8) else { return nil }
       bodyStart = colon + 3
     } else {
-      let prev = start > rangeStart ? bytes[start - 1] : 0
-      guard prev <= 32 || [40, 42, 95, 126].contains(prev) else { return nil }
-      guard start + 6 <= end, bytes[start + 1] | 32 == 119, bytes[start + 2] | 32 == 119,
-        bytes[start + 3] == 46
-      else { return nil }
+      guard start >= rejected, prev <= 32 || [40, 42, 95, 126].contains(prev), bytes[start + 1] | 32 == 119,
+        bytes[start + 2] | 32 == 119, bytes[start + 3] == 46 else { return nil }
       bodyStart = start + 4
-      var d = bodyStart
-      while d < end && (letter(bytes[d]) || digit(bytes[d]) || bytes[d] == 45 || bytes[d] == 95) { d += 1 }
-      guard d > bodyStart, d + 1 < end, bytes[d] == 46,
-        letter(bytes[d + 1]) || digit(bytes[d + 1]) || bytes[d + 1] == 45 || bytes[d + 1] == 95
-      else { return nil }
+      // Foundation counts the dot in www. itself. Only the last two labels forbid underscores.
+      var host = bytes[bodyStart..<end].makeIterator(), decoder = UTF8(), offset = bodyStart
+      var label = 0, underscore = -2, hasName = false
+      while case .scalarValue(let scalar) = decoder.decode(&host) {
+        offset += scalar.utf8.count
+        if scalar == "." { label += 1; continue }
+        if scalar == "_" { underscore = label }
+        if scalar.isASCII {
+          let b = UInt8(scalar.value)
+          guard letter(b) || digit(b) || [36, 43, 45, 61, 94, 95, 124, 126].contains(b) else { break }
+        } else if CharacterSet.punctuationCharacters.contains(scalar) || scalar.properties.isWhitespace
+          || scalar.properties.generalCategory == .control { break }
+        hasName = true
+      }
+      if label - underscore < 2 { rejected = offset - 1; return nil }
+      guard hasName else { return nil }
     }
     var i = bodyStart, depth = 0
     while i < end && bytes[i] > 32 && bytes[i] != 60 {
@@ -469,7 +469,7 @@ private struct TildeScanner {
       if i > start + 1 { jumps.append(start..<i) }
     }
     i = range.lowerBound
-    var mutedUntil = i, jump = 0
+    var mutedUntil = i, jump = 0, rejected = 0
     while i < end {
       switch bytes[i] {
       case 91: mutedUntil = max(mutedUntil, labels[i] ?? i); i += 1
@@ -487,7 +487,7 @@ private struct TildeScanner {
         i = after
       case 104, 72, 119, 87, 102, 70:
         if i < mutedUntil { i += 1; continue }
-        i = autolinkEnd(i, range.lowerBound, end) ?? i + 1
+        i = autolinkEnd(i, range.lowerBound, end, &rejected) ?? i + 1
       default: i += 1
       }
     }
