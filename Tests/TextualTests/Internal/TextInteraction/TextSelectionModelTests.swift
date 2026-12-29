@@ -901,6 +901,77 @@
     }
 
     @Test
+    func setLayoutCollectionWithoutSelectionSkipsReconciliationAndSuppressesRedundantCallbacks() {
+      final class SpyLayout: TextLayout {
+        let origin: CGPoint
+        let bounds: CGRect
+        var attributedStringAccessCount = 0
+        var linesAccessCount = 0
+
+        init(origin: CGPoint = .zero, bounds: CGRect) {
+          self.origin = origin
+          self.bounds = bounds
+        }
+
+        var attributedString: NSAttributedString {
+          attributedStringAccessCount += 1
+          return NSAttributedString(string: "hello")
+        }
+
+        var lines: [any TextLine] {
+          linesAccessCount += 1
+          return []
+        }
+      }
+
+      final class SpyCollection: TextLayoutCollection {
+        let spyLayouts: [SpyLayout]
+        var reconciliationCalls = 0
+
+        init(bounds: CGRect) {
+          self.spyLayouts = [SpyLayout(bounds: bounds)]
+        }
+
+        var layouts: [any TextLayout] {
+          spyLayouts
+        }
+
+        func needsPositionReconciliation(with other: any TextLayoutCollection) -> Bool {
+          reconciliationCalls += 1
+          return true
+        }
+
+        func index(of layout: Text.Layout) -> Int? {
+          nil
+        }
+      }
+
+      let model = TextSelectionModel()
+      var layoutDidChangeCount = 0
+      var interactionLayoutDidChangeCount = 0
+      model.layoutDidChange = { layoutDidChangeCount += 1 }
+      model.interactionLayoutDidChange = { interactionLayoutDidChangeCount += 1 }
+
+      let first = SpyCollection(bounds: CGRect(x: 0, y: 0, width: 240, height: 20))
+      let duplicate = SpyCollection(bounds: CGRect(x: 0, y: 0, width: 240.0002, height: 20))
+      let grown = SpyCollection(bounds: CGRect(x: 0, y: 0, width: 240, height: 40))
+
+      model.setLayoutCollection(first)
+      model.setLayoutCollection(duplicate)
+      model.setLayoutCollection(grown)
+
+      #expect(first.reconciliationCalls == 0)
+      #expect(duplicate.reconciliationCalls == 0)
+      #expect(grown.reconciliationCalls == 0)
+      for collection in [first, duplicate, grown] {
+        #expect(collection.spyLayouts[0].attributedStringAccessCount == 0)
+        #expect(collection.spyLayouts[0].linesAccessCount == 0)
+      }
+      #expect(layoutDidChangeCount == 0)
+      #expect(interactionLayoutDidChangeCount == 2)
+    }
+
+    @Test
     func clearingEmptySelectedRangeDoesNotNotify() {
       // given
       let model = TextSelectionModel()

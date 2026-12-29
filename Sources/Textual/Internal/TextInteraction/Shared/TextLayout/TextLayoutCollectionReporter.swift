@@ -13,9 +13,11 @@
       }
 
       func updateNSView(_ nsView: ReportingView, context: Context) {
-        // Always refresh live geometry, including layout identity and origins.
-        // The model already skips expensive position reconciliation when the
-        // text structure is unchanged; skipping this handoff leaves stale geometry.
+        if let existing = nsView.layoutCollection,
+          layoutCollection.hasIdenticalFragments(to: existing)
+        {
+          return
+        }
         nsView.layoutCollection = layoutCollection
         onUpdate(layoutCollection)
       }
@@ -46,8 +48,8 @@
           return
         }
         if let existing = reportingView.layoutCollection,
-          !layoutCollection.needsPositionReconciliation(with: existing) {
-          reportingView.layoutCollection = layoutCollection
+          layoutCollection.hasIdenticalFragments(to: existing)
+        {
           return
         }
         reportingView.layoutCollection = layoutCollection

@@ -65,25 +65,36 @@
         return
       }
 
-      defer {
-        layoutDidChange?()
-        interactionLayoutDidChange?()
-      }
-
-      // Content guard: identity differs every body invocation because
-      // `LiveTextLayoutCollection` is reallocated each time. If the structure is
-      // unchanged, swap the reference and exit — no reconciliation work needed.
-      guard layoutCollection.needsPositionReconciliation(with: self.layoutCollection) else {
-        self.layoutCollection = layoutCollection
-        return
-      }
-
       let oldLayoutCollection = self.layoutCollection
-      self.layoutCollection = layoutCollection
+      layoutCollection.adoptCachedState(from: oldLayoutCollection)
 
       guard let selectedRange else {
+        let interactionFramesChanged = !layoutCollection.hasSameInteractionFrames(
+          as: oldLayoutCollection
+        )
+        self.layoutCollection = layoutCollection
+        if interactionFramesChanged {
+          interactionLayoutDidChange?()
+        }
         return
       }
+
+      let fragmentsChanged = !layoutCollection.hasIdenticalFragments(to: oldLayoutCollection)
+      let interactionFramesChanged =
+        fragmentsChanged && !layoutCollection.hasSameInteractionFrames(as: oldLayoutCollection)
+
+      guard layoutCollection.needsPositionReconciliation(with: oldLayoutCollection) else {
+        self.layoutCollection = layoutCollection
+        if fragmentsChanged {
+          layoutDidChange?()
+        }
+        if interactionFramesChanged {
+          interactionLayoutDidChange?()
+        }
+        return
+      }
+
+      self.layoutCollection = layoutCollection
 
       let reconciledRange = layoutCollection.reconcileRange(
         selectedRange,
@@ -91,6 +102,12 @@
       )
       if selectedRange != reconciledRange {
         self.selectedRange = reconciledRange
+      }
+      if self.selectedRange != nil {
+        layoutDidChange?()
+      }
+      if interactionFramesChanged {
+        interactionLayoutDidChange?()
       }
     }
 
