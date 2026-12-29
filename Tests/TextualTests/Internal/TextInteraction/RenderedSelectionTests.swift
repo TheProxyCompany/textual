@@ -177,5 +177,102 @@ import Testing
             #expect(pasteboard.string(forType: .string) == copied)
         }
     }
+
+    @Observable final class StreamHarness {
+        var tailMarkdown = "First paragraph with a [link](https://example.com)."
+    }
+
+    struct StreamView: View {
+        let harness: StreamHarness
+
+        var body: some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    StructuredText(markdown: "Historical paragraph one.\n\nHistorical paragraph two with [docs](https://example.org).")
+                        .textual.textSelection(.enabled)
+                    StructuredText(markdown: harness.tailMarkdown)
+                        .textual.textSelection(.enabled)
+                }
+                .padding(16)
+            }
+        }
+    }
+
+    @Test func streamingWithoutSelectionDoesNotMaterializeLineFragmentsOrInvalidateUnchangedCards() throws {
+        func allInteractions(in view: NSView) -> [NSTextInteractionView] {
+            var result: [NSTextInteractionView] = []
+            if let interaction = view as? NSTextInteractionView {
+                result.append(interaction)
+            }
+            for subview in view.subviews {
+                result.append(contentsOf: allInteractions(in: subview))
+            }
+            return result
+        }
+
+        _ = NSApplication.shared
+        Text.Layout.resetMaterializeContentsCallCount()
+
+        let harness = StreamHarness()
+        let host = NSHostingView(rootView: StreamView(harness: harness))
+        let window = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 360),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        let interactions = allInteractions(in: host)
+        #expect(interactions.count == 2)
+        #expect(Text.Layout.materializeContentsCallCount == 0)
+
+        let historical = interactions[0]
+        let streaming = interactions[1]
+
+        var historicalLayoutChanges = 0
+        var historicalInteractionChanges = 0
+        let previousHistoricalInteraction = historical.model.interactionLayoutDidChange
+        historical.model.layoutDidChange = { historicalLayoutChanges += 1 }
+        historical.model.interactionLayoutDidChange = {
+            historicalInteractionChanges += 1
+            previousHistoricalInteraction?()
+        }
+
+        var streamingLayoutChanges = 0
+        streaming.model.layoutDidChange = { streamingLayoutChanges += 1 }
+
+        Text.Layout.resetMaterializeContentsCallCount()
+
+        let deltas = [
+            " More words on the first paragraph.",
+            " Even more words so this line wraps cleanly across the card.",
+            "\n\nSecond paragraph starts streaming.",
+            " Adding tokens to the second paragraph without touching the first.",
+            "\n\n- First streamed bullet\n- Second streamed bullet",
+            " with extra detail.",
+        ]
+        for delta in deltas {
+            harness.tailMarkdown += delta
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+
+        for rect in streaming.model.textContentRects() {
+            _ = streaming.model.url(for: CGPoint(x: rect.midX, y: rect.midY))
+        }
+
+        #expect(Text.Layout.materializeContentsCallCount == 0)
+        #expect(historicalLayoutChanges == 0)
+        #expect(historicalInteractionChanges == 0)
+        #expect(streamingLayoutChanges == 0)
+
+        streaming.selectAll(nil)
+        let selected = try #require(streaming.model.selectedRange)
+        #expect(streaming.model.text(in: selected).contains("Second streamed bullet with extra detail."))
+        #expect(Text.Layout.materializeContentsCallCount > 0)
+    }
 }
 #endif
