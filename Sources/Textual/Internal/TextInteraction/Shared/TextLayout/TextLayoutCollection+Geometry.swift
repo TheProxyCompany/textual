@@ -22,11 +22,7 @@
         y: point.y - layout.origin.y
       )
 
-      let url = layout.runs.first {
-        $0.typographicBounds.contains(localPoint)
-      }?.url
-
-      return url
+      return layout.url(atLocalPoint: localPoint)
     }
 
     func firstRect(for range: TextRange) -> CGRect {
@@ -379,7 +375,7 @@
       return dx * dx + dy * dy
     }
 
-    fileprivate var isUsableTextContentFrame: Bool {
+    var isUsableTextContentFrame: Bool {
       !isNull
         && !isEmpty
         && origin.x.isFinite

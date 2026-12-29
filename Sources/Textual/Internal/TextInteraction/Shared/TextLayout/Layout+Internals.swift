@@ -1,8 +1,19 @@
 #if TEXTUAL_ENABLE_TEXT_SELECTION
   import CoreText
   import SwiftUI
+  import os
 
   extension Text.Layout {
+    private static let materializeContentsCounter = OSAllocatedUnfairLock(initialState: 0)
+
+    static var materializeContentsCallCount: Int {
+      materializeContentsCounter.withLock { $0 }
+    }
+
+    static func resetMaterializeContentsCallCount() {
+      materializeContentsCounter.withLock { $0 = 0 }
+    }
+
     struct Contents {
       let lineFragments: [NSTextLineFragment]
       let layoutAttributedStrings: [NSAttributedString]
@@ -10,6 +21,7 @@
     }
 
     func materializeContents() -> Contents {
+      Self.materializeContentsCounter.withLock { $0 += 1 }
       let lineFragments = self.compactMap(\.lineFragment)
       let layoutAttributedStrings =
         lineFragments
