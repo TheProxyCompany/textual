@@ -20,20 +20,46 @@ extension StructuredText {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
 
-        let formatter = Formatter(AttributedString(content))
-        pasteboard.setString(formatter.plainText(), forType: .string)
-        pasteboard.setString(formatter.html(), forType: .html)
+        let plainText = String(content.characters)
+        pasteboard.setString(plainText, forType: .string)
+        pasteboard.setString(htmlRepresentation(for: plainText), forType: .html)
       #elseif TEXTUAL_ENABLE_TEXT_SELECTION && canImport(UIKit)
-        let formatter = Formatter(AttributedString(content))
+        let plainText = String(content.characters)
         UIPasteboard.general.setItems(
           [
             [
-              UTType.plainText.identifier: formatter.plainText(),
-              UTType.html.identifier: formatter.html(),
+              UTType.plainText.identifier: plainText,
+              UTType.html.identifier: htmlRepresentation(for: plainText),
             ]
           ]
         )
       #endif
+    }
+
+    private var languageHint: String? {
+      for run in content.runs {
+        guard let components = run.presentationIntent?.components else {
+          continue
+        }
+        for component in components {
+          if case .codeBlock(let languageHint) = component.kind {
+            return languageHint
+          }
+        }
+      }
+      return nil
+    }
+
+    private func htmlRepresentation(for plainText: String) -> String {
+      guard !plainText.isEmpty else {
+        return "<pre><code></code></pre>"
+      }
+      var standalone = AttributedString(plainText)
+      standalone.presentationIntent = PresentationIntent(
+        .codeBlock(languageHint: languageHint),
+        identity: 1
+      )
+      return Formatter(standalone).html()
     }
   }
 }

@@ -14,7 +14,7 @@ extension StructuredText {
 
     public func makeBody(configuration: Configuration) -> some View {
       WithFontScaledValue(markerSpacing) {
-        HStack(alignment: .firstTextCenter, spacing: $0) {
+        HStack(alignment: .firstTextBaseline, spacing: $0) {
           configuration.marker
           configuration.block
         }
