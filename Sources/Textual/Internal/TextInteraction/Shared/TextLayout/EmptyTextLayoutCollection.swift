@@ -7,7 +7,11 @@
     }
 
     func needsPositionReconciliation(with other: any TextLayoutCollection) -> Bool {
-      false
+      !other.layouts.isEmpty
+    }
+
+    func hasIdenticalFragments(to other: any TextLayoutCollection) -> Bool {
+      other is EmptyTextLayoutCollection
     }
 
     func index(of layout: Text.Layout) -> Int? {
