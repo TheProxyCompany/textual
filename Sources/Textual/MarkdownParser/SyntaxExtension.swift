@@ -44,17 +44,6 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
 
   /// Replaces inline and block math expressions with attachments.
   public static var math: Self {
-    .init(cacheIdentifier: "math", patterns: [.mathBlock, .mathInline]) { token, attributes in
-      guard let latex = token.capturedContent,
-        let attachment = MathAttachment.validated(
-          latex: latex,
-          style: token.type == .mathBlock ? .block : .inline
-        )
-      else {
-        return nil
-      }
-
-      return AttributedString("\u{FFFC}", attributes: attributes.attachment(.init(attachment)))
-    }
+    .init(cacheIdentifier: "math", patterns: [], replace: { _, _ in nil })
   }
 }

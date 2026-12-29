@@ -225,7 +225,16 @@ extension StructuredText {
   /// Returns `true` when `markdown` contains at least one valid inline or block LaTeX math
   /// expression outside code spans and currency prose.
   public nonisolated static func containsMath(in markdown: String) -> Bool {
-    MarkdownMathPreprocessor.containsRenderableMath(in: markdown)
+    guard MarkdownMathPreprocessor.containsCandidateSyntax(in: markdown),
+      let parsed = cachedMarkdown(markdown, syntaxExtensions: [.math])
+    else { return false }
+    return parsed.runs.contains { run in
+      if run.textual.attachment?.base is MathAttachment { return true }
+      if case .codeBlock(let language)? = run.presentationIntent?.components.first?.kind {
+        return language?.lowercased() == "math"
+      }
+      return false
+    }
   }
 
   /// Parses `markdown` with the given Markdown configuration and stores the result in the shared
@@ -242,25 +251,19 @@ extension StructuredText {
     markdown: String,
     syntaxExtensions: [AttributedStringMarkdownParser.SyntaxExtension] = [.math]
   ) -> Bool {
-    guard let cacheKey = markdownCacheKey(
-      markdown: markdown,
-      baseURL: nil,
-      syntaxExtensions: syntaxExtensions
-    ) else {
-      return false
-    }
-    if ParsedMarkupCache.shared.value(forKey: cacheKey) != nil {
-      return true
-    }
-    let parser = AttributedStringMarkdownParser(
-      baseURL: nil,
-      syntaxExtensions: syntaxExtensions
-    )
-    guard let parsed = try? parser.parse(markdown) else {
-      return false
-    }
-    ParsedMarkupCache.shared.set(parsed, forKey: cacheKey)
-    return true
+    cachedMarkdown(markdown, syntaxExtensions: syntaxExtensions) != nil
+  }
+
+  private nonisolated static func cachedMarkdown(
+    _ markdown: String, syntaxExtensions: [AttributedStringMarkdownParser.SyntaxExtension]
+  ) -> AttributedString? {
+    guard let key = markdownCacheKey(markdown: markdown, baseURL: nil, syntaxExtensions: syntaxExtensions)
+    else { return nil }
+    if let cached = ParsedMarkupCache.shared.value(forKey: key) { return cached }
+    let parser = AttributedStringMarkdownParser.markdown(syntaxExtensions: syntaxExtensions)
+    guard let parsed = try? parser.parse(markdown) else { return nil }
+    ParsedMarkupCache.shared.set(parsed, forKey: key)
+    return parsed
   }
 
   /// Creates a structured-text view from a Markdown string.

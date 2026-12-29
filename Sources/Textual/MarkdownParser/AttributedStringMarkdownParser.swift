@@ -30,7 +30,10 @@ public struct AttributedStringMarkdownParser: MarkupParser, Sendable {
     try parse(input)
   }
 
-  nonisolated func parse(_ input: String) throws -> AttributedString {
+  /// Applies compact preview formatting only to prose, after protecting formulas.
+  public nonisolated func parse(
+    _ input: String, preparingProse: (String) -> String = { $0 }
+  ) throws -> AttributedString {
     let inlineOnly = options.interpretedSyntax != .full
     let extraction: MarkdownMathPreprocessor.Extraction
     if mathEnabled {
@@ -40,14 +43,14 @@ public struct AttributedStringMarkdownParser: MarkupParser, Sendable {
     }
 
     var parsed = try AttributedString(
-      markdown: Self.neutralizeSingleTildes(extraction.markdown, inlineOnly: inlineOnly),
+      markdown: Self.neutralizeSingleTildes(preparingProse(extraction.markdown), inlineOnly: inlineOnly),
       including: \.textual,
       options: options,
       baseURL: baseURL
     )
 
     if !extraction.spans.isEmpty {
-      parsed = MarkdownMathPreprocessor.expand(parsed, spans: extraction.spans)
+      parsed = MarkdownMathPreprocessor.expand(parsed, extraction: extraction)
     }
 
     return try processor.expand(parsed)

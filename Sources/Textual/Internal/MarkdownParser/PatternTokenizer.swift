@@ -28,19 +28,19 @@ struct PatternTokenizer: Sendable {
       var matchFound = false
 
       for pattern in patterns {
-        guard let matched = try pattern.match(input, currentIndex) else {
+        guard let matched = try pattern.regex.prefixMatch(in: input[currentIndex...]) else {
           continue
         }
 
         tokens.append(
           .init(
             type: pattern.tokenType,
-            content: String(input[currentIndex..<matched.endIndex]),
-            capturedContent: matched.capturedContent
+            content: String(input[currentIndex..<matched.range.upperBound]),
+            capturedContent: String(matched.1)
           )
         )
 
-        currentIndex = matched.endIndex
+        currentIndex = matched.range.upperBound
         matchFound = true
         break
       }
@@ -63,41 +63,10 @@ struct PatternTokenizer: Sendable {
 }
 
 extension PatternTokenizer {
-  struct MatchResult {
-    let endIndex: String.Index
-    let capturedContent: String
-  }
-
-  struct Pattern: Sendable {
+  struct Pattern: @unchecked Sendable {
+    let regex: Regex<(Substring, Substring)>
     let tokenType: TokenType
-    let match: @Sendable (_ input: String, _ at: String.Index) throws -> MatchResult?
-
-    init(regex: Regex<(Substring, Substring)>, tokenType: TokenType) {
-      let sendableRegex = UnsafeSendableRegex(regex: regex)
-      self.tokenType = tokenType
-      self.match = { input, index in
-        guard let prefix = try sendableRegex.regex.prefixMatch(in: input[index...]) else {
-          return nil
-        }
-        return MatchResult(
-          endIndex: prefix.range.upperBound,
-          capturedContent: String(prefix.1)
-        )
-      }
-    }
-
-    init(
-      tokenType: TokenType,
-      match: @escaping @Sendable (_ input: String, _ at: String.Index) throws -> MatchResult?
-    ) {
-      self.tokenType = tokenType
-      self.match = match
-    }
   }
-}
-
-private struct UnsafeSendableRegex: @unchecked Sendable {
-  let regex: Regex<(Substring, Substring)>
 }
 
 extension PatternTokenizer.Pattern {
@@ -105,17 +74,6 @@ extension PatternTokenizer.Pattern {
     .init(regex: /:([a-zA-Z0-9_+-]+):/, tokenType: .emoji)
   }
 
-  static var mathBlock: Self {
-    .init(tokenType: .mathBlock) { input, index in
-      MarkdownMathPreprocessor.matchBlockToken(in: input, at: index)
-    }
-  }
-
-  static var mathInline: Self {
-    .init(tokenType: .mathInline) { input, index in
-      MarkdownMathPreprocessor.matchInlineToken(in: input, at: index)
-    }
-  }
 }
 
 extension PatternTokenizer {
@@ -143,6 +101,4 @@ extension PatternTokenizer {
 extension PatternTokenizer.TokenType {
   static let text: Self = "text"
   static let emoji: Self = "emoji"
-  static let mathBlock: Self = "mathBlock"
-  static let mathInline: Self = "mathInline"
 }
