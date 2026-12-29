@@ -12,29 +12,79 @@
       let attributedText = NSMutableAttributedString()
       let start = range.start.indexPath.layout
       let end = range.end.indexPath.layout
+      let lower = localCharacterIndex(at: range.start)
+      let upper = localCharacterIndex(at: range.end)
 
       for layout in start...end {
-        let attributedString = layouts[layout].attributedString
-
-        let lowerBound =
-          (layout == start)
-          ? localCharacterIndex(at: range.start)
-          : 0
-        let upperBound =
-          (layout == end)
-          ? localCharacterIndex(at: range.end)
-          : attributedString.length
-
-        if lowerBound < upperBound {
-          attributedText.append(
-            attributedString.attributedSubstring(
-              from: NSRange(lowerBound..<upperBound)
-            )
-          )
+        let text = layouts[layout].attributedString
+        let from = layout == start ? lower : 0
+        let to = layout == end ? upper : text.length
+        if from < to {
+          attributedText.append(text.attributedSubstring(from: NSRange(from..<to)))
         }
       }
 
+      // A selection cuts an item if some of that same item lies just outside it.
+      let before = lower == 0 ? start - 1 : start
+      let after = upper == layouts[end].attributedString.length ? end + 1 : end
+      if let item = attributedText.listItem,
+        listItem(at: before) == item || listItem(at: after) == item
+      {
+        attributedText.removeListFormatting(ifConfinedTo: item)
+      }
       return attributedText
+    }
+
+    private func listItem(at index: Int) -> PresentationIntent.IntentType? {
+      guard layouts.indices.contains(index) else { return nil }
+      return layouts[index].attributedString.listItem
+    }
+  }
+
+  extension PresentationIntent {
+    fileprivate var listItem: IntentType? {
+      components.first {
+        if case .listItem = $0.kind { return true }
+        return false
+      }
+    }
+  }
+
+  extension NSAttributedString {
+    fileprivate var listItem: PresentationIntent.IntentType? {
+      var span = NSRange()
+      return nextPresentationIntent(in: &span)?.listItem
+    }
+
+    fileprivate func nextPresentationIntent(in span: inout NSRange) -> PresentationIntent? {
+      while span.upperBound < length {
+        let value = attribute(
+          .textual.presentationIntent, at: span.upperBound, longestEffectiveRange: &span,
+          in: NSRange(location: 0, length: length)
+        )
+        if let intent = value as? PresentationIntent { return intent }
+      }
+      return nil
+    }
+  }
+
+  extension NSMutableAttributedString {
+    fileprivate func removeListFormatting(ifConfinedTo item: PresentationIntent.IntentType) {
+      var span = NSRange()
+      var blocks: [(NSRange, PresentationIntent)] = []
+      while var intent = nextPresentationIntent(in: &span) {
+        guard intent.listItem == item else { return }
+        intent.components.removeAll {
+          switch $0.kind {
+          case .listItem, .orderedList, .unorderedList: true
+          default: false
+          }
+        }
+        blocks.append((span, intent))
+      }
+      for (span, intent) in blocks {
+        addAttribute(.textual.presentationIntent, value: intent, range: span)
+      }
     }
   }
 
