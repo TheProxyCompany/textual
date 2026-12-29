@@ -2,8 +2,15 @@
   import SwiftUI
 
   final class LiveTextLayoutCollection: TextLayoutCollection {
+    struct AnchoredFragment {
+      let layout: Text.Layout
+      let origin: CGPoint
+      var cache: LiveTextLayout.MaterializedCache
+    }
+
+    private(set) lazy var fragments: [AnchoredFragment] = makeFragments()
     private(set) lazy var layouts: [any TextLayout] = makeLayouts()
-    private lazy var selectionStructureSignature = SelectionStructureSignature(layouts: layouts)
+    private lazy var selectionStructureSignature = SelectionStructureSignature(fragments: fragments)
 
     private let base: Text.LayoutKey.Value
     private let geometry: GeometryProxy
@@ -13,44 +20,163 @@
       self.geometry = geometry
     }
 
-    func needsPositionReconciliation(with other: any TextLayoutCollection) -> Bool {
-      selectionStructureSignature
-        != (other as? LiveTextLayoutCollection)?.selectionStructureSignature
-    }
-
-    func index(of layout: Text.Layout) -> Int? {
-      layouts.firstIndex { textLayout in
-        (textLayout as? LiveTextLayout)?.base == layout
+    func hasIdenticalFragments(to other: any TextLayoutCollection) -> Bool {
+      if self === other {
+        return true
+      }
+      guard let other = other as? LiveTextLayoutCollection else {
+        return false
+      }
+      guard fragments.count == other.fragments.count else {
+        return false
+      }
+      return zip(fragments, other.fragments).allSatisfy { lhs, rhs in
+        lhs.layout == rhs.layout && QuantizedPoint(lhs.origin) == QuantizedPoint(rhs.origin)
       }
     }
 
-    private func makeLayouts() -> [any TextLayout] {
+    func hasSameInteractionFrames(as other: any TextLayoutCollection) -> Bool {
+      if hasIdenticalFragments(to: other) {
+        return true
+      }
+      let lhs = interactionFrames
+      if let other = other as? LiveTextLayoutCollection {
+        let rhs = other.interactionFrames
+        guard lhs.count == rhs.count else {
+          return false
+        }
+        return zip(lhs, rhs).allSatisfy {
+          QuantizedRect($0) == QuantizedRect($1)
+        }
+      }
+      let rhs = other.textContentFrames
+      guard lhs.count == rhs.count else {
+        return false
+      }
+      return zip(lhs, rhs).allSatisfy {
+        QuantizedRect($0) == QuantizedRect($1)
+      }
+    }
+
+    func adoptCachedState(from other: any TextLayoutCollection) {
+      guard let other = other as? LiveTextLayoutCollection else {
+        return
+      }
+      for index in fragments.indices {
+        let target = fragments[index].layout
+        if index < other.fragments.count, other.fragments[index].layout == target {
+          fragments[index].cache = other.fragments[index].cache
+        } else if let match = other.fragments.first(where: { $0.layout == target }) {
+          fragments[index].cache = match.cache
+        }
+      }
+    }
+
+    func needsPositionReconciliation(with other: any TextLayoutCollection) -> Bool {
+      guard let other = other as? LiveTextLayoutCollection else {
+        return !fragments.isEmpty || !other.layouts.isEmpty
+      }
+      if fragments.count == other.fragments.count,
+        zip(fragments, other.fragments).allSatisfy({ $0.layout == $1.layout })
+      {
+        return false
+      }
+      return selectionStructureSignature != other.selectionStructureSignature
+    }
+
+    func index(of layout: Text.Layout) -> Int? {
+      fragments.firstIndex { fragment in
+        fragment.layout == layout
+      }
+    }
+
+    private var interactionFrames: [CGRect] {
+      fragments.compactMap { fragment in
+        let frame = fragment.cache.bounds.offsetBy(dx: fragment.origin.x, dy: fragment.origin.y)
+        guard frame.isUsableTextContentFrame else {
+          return nil
+        }
+        return frame
+      }
+    }
+
+    private func makeFragments() -> [AnchoredFragment] {
       base
         // We are only interested in text fragments
         .filter(\.layout.isTextFragment)
         .map { anchoredLayout in
-          LiveTextLayout(
-            anchoredLayout: anchoredLayout,
-            geometry: geometry
+          AnchoredFragment(
+            layout: anchoredLayout.layout,
+            origin: geometry[anchoredLayout.origin],
+            cache: LiveTextLayout.MaterializedCache(base: anchoredLayout.layout)
           )
         }
+    }
+
+    private func makeLayouts() -> [any TextLayout] {
+      fragments.map { fragment in
+        LiveTextLayout(
+          base: fragment.layout,
+          origin: fragment.origin,
+          cache: fragment.cache
+        )
+      }
     }
   }
 
   final class LiveTextLayout: TextLayout {
+    final class MaterializedCache {
+      let base: Text.Layout
+
+      lazy var bounds: CGRect = makeBounds()
+      lazy var contents: Text.Layout.Contents = base.materializeContents()
+      lazy var joinedAttributedString = contents.attributedStrings.joined()
+      lazy var lines: [any TextLine] = makeLines()
+
+      init(base: Text.Layout) {
+        self.base = base
+      }
+
+      private func makeBounds() -> CGRect {
+        base.map(\.typographicBounds.rect)
+          .reduce(CGRect.null, CGRectUnion)
+      }
+
+      private func makeLines() -> [any TextLine] {
+        guard contents.attributedStrings.count > 1 else {
+          return base.map {
+            LiveTextLine(base: $0)
+          }
+        }
+
+        // Get the offset mappings on the layout strings to maintain object identity
+        let (_, characterOffsets) = contents.layoutAttributedStrings.joined()
+
+        return zip(base, contents.lineFragments).compactMap { line, lineFragment in
+          guard let offset = characterOffsets[.init(lineFragment.attributedString)] else {
+            return nil
+          }
+
+          return LiveTextLine(base: line, offset: offset)
+        }
+      }
+    }
+
     var attributedString: NSAttributedString {
-      joinedAttributedString.joined
+      cache.joinedAttributedString.joined
+    }
+
+    var bounds: CGRect {
+      cache.bounds
+    }
+
+    var lines: [any TextLine] {
+      cache.lines
     }
 
     let origin: CGPoint
-
-    private(set) lazy var bounds: CGRect = makeBounds()
-    private(set) lazy var lines: [any TextLine] = makeLines()
-
     let base: Text.Layout
-
-    private lazy var contents = base.materializeContents()
-    private lazy var joinedAttributedString = contents.attributedStrings.joined()
+    let cache: MaterializedCache
 
     convenience init(
       anchoredLayout: Text.LayoutKey.AnchoredLayout,
@@ -62,33 +188,23 @@
       )
     }
 
-    init(base: Text.Layout, origin: CGPoint) {
+    init(
+      base: Text.Layout,
+      origin: CGPoint,
+      cache: MaterializedCache? = nil
+    ) {
       self.base = base
       self.origin = origin
+      self.cache = cache ?? MaterializedCache(base: base)
     }
 
-    private func makeBounds() -> CGRect {
-      base.map(\.typographicBounds.rect)
-        .reduce(CGRect.null, CGRectUnion)
-    }
-
-    private func makeLines() -> [any TextLine] {
-      guard contents.attributedStrings.count > 1 else {
-        return base.map {
-          LiveTextLine(base: $0)
+    func url(atLocalPoint point: CGPoint) -> URL? {
+      for line in base where !line.isEmpty {
+        for run in line where run.typographicBounds.rect.contains(point) {
+          return run.url
         }
       }
-
-      // Get the offset mappings on the layout strings to maintain object identity
-      let (_, characterOffsets) = contents.layoutAttributedStrings.joined()
-
-      return zip(base, contents.lineFragments).compactMap { line, lineFragment in
-        guard let offset = characterOffsets[.init(lineFragment.attributedString)] else {
-          return nil
-        }
-
-        return LiveTextLine(base: line, offset: offset)
-      }
+      return nil
     }
   }
 
@@ -197,62 +313,44 @@
   private struct SelectionStructureSignature: Equatable {
     let layouts: [LayoutStructureSignature]
 
-    init(layouts: [any TextLayout]) {
-      self.layouts = layouts.map(LayoutStructureSignature.init)
+    init(fragments: [LiveTextLayoutCollection.AnchoredFragment]) {
+      self.layouts = fragments.map(LayoutStructureSignature.init)
     }
   }
 
   private struct LayoutStructureSignature: Equatable {
-    let length: Int
     let bounds: QuantizedRect
     let lines: [LineStructureSignature]
 
-    init(_ layout: any TextLayout) {
-      self.length = layout.attributedString.length
-      self.bounds = QuantizedRect(layout.bounds)
-      self.lines = layout.lines.map(LineStructureSignature.init)
+    init(_ fragment: LiveTextLayoutCollection.AnchoredFragment) {
+      self.bounds = QuantizedRect(fragment.cache.bounds)
+      self.lines = fragment.layout.map(LineStructureSignature.init)
     }
   }
 
   private struct LineStructureSignature: Equatable {
     let origin: QuantizedPoint
     let bounds: QuantizedRect
+    let runs: [RunStructureSignature]
 
-    init(_ line: any TextLine) {
+    init(_ line: Text.Layout.Line) {
       self.origin = QuantizedPoint(line.origin)
-      self.bounds = QuantizedRect(line.typographicBounds)
+      self.bounds = QuantizedRect(line.typographicBounds.rect)
+      self.runs = line.map(RunStructureSignature.init)
     }
   }
 
-  private struct QuantizedPoint: Equatable {
-    let x: Int64
-    let y: Int64
+  private struct RunStructureSignature: Equatable {
+    let glyphCount: Int
+    let layoutDirection: LayoutDirection
+    let bounds: QuantizedRect
+    let hasAttachment: Bool
 
-    init(_ point: CGPoint) {
-      self.x = Self.quantize(point.x)
-      self.y = Self.quantize(point.y)
-    }
-
-    private static func quantize(_ value: CGFloat) -> Int64 {
-      Int64((value * 1_000).rounded())
-    }
-  }
-
-  private struct QuantizedRect: Equatable {
-    let x: Int64
-    let y: Int64
-    let width: Int64
-    let height: Int64
-
-    init(_ rect: CGRect) {
-      self.x = Self.quantize(rect.origin.x)
-      self.y = Self.quantize(rect.origin.y)
-      self.width = Self.quantize(rect.size.width)
-      self.height = Self.quantize(rect.size.height)
-    }
-
-    private static func quantize(_ value: CGFloat) -> Int64 {
-      Int64((value * 1_000).rounded())
+    init(_ run: Text.Layout.Run) {
+      self.glyphCount = run.count
+      self.layoutDirection = run.layoutDirection
+      self.bounds = QuantizedRect(run.typographicBounds.rect)
+      self.hasAttachment = run.attachment != nil
     }
   }
 #endif

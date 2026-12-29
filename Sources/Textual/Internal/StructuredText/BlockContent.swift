@@ -17,6 +17,7 @@ extension StructuredText {
         ForEach(runs.indices, id: \.self) { index in
           let run = runs[index]
           Block(intent: run.intent, content: content[run.range])
+            .equatable()
         }
       }
     }
@@ -24,13 +25,17 @@ extension StructuredText {
 }
 
 extension StructuredText {
-  struct Block: View {
+  struct Block: View, Equatable {
     private let intent: PresentationIntent.IntentType?
     private let content: AttributedSubstring
 
     init(intent: PresentationIntent.IntentType?, content: AttributedSubstring) {
       self.intent = intent
       self.content = content
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.intent == rhs.intent && lhs.content == rhs.content
     }
 
     var body: some View {
