@@ -161,6 +161,36 @@ extension TextualNamespace where Base: View {
     #endif
   }
 
+  /// Registers a primary selection action (such as replying to a selected excerpt) shown in the
+  /// floating selection popover and context menu on macOS.
+  @available(tvOS, unavailable)
+  @available(watchOS, unavailable)
+  public func textSelectionAction(
+    _ title: String,
+    systemImage: String = "arrowshape.turn.up.left.fill",
+    tint: Color? = nil,
+    surfaceColor: Color? = nil,
+    isEnabled: Bool = true,
+    action: @escaping @MainActor (String) -> Void
+  ) -> some View {
+    #if TEXTUAL_ENABLE_TEXT_SELECTION
+      base.environment(
+        \.textSelectionAction,
+        isEnabled
+          ? TextSelectionAction(
+            title: title,
+            systemImage: systemImage,
+            tint: tint,
+            surfaceColor: surfaceColor,
+            handler: action
+          )
+          : nil
+      )
+    #else
+      base
+    #endif
+  }
+
   /// Sets the spacing used between table cells in ``StructuredText``.
   public func tableCellSpacing(
     horizontal: CGFloat? = nil,

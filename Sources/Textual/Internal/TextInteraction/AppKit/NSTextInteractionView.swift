@@ -21,11 +21,20 @@
       didSet {
         guard oldValue !== model else { return }
         oldValue.interactionLayoutDidChange = nil
-        observeLayout()
+        oldValue.interactionSelectionDidChange = nil
+        actionPanelController.dismiss()
+        observeModel()
       }
     }
     var exclusionRects: [CGRect]
     var openURL: OpenURLAction
+    var selectionAction: TextSelectionAction? {
+      didSet {
+        if selectionAction == nil {
+          actionPanelController.dismiss()
+        }
+      }
+    }
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -37,29 +46,57 @@
     private var selectionAnchor: TextPosition?
     private var pendingLinkURL: URL?
     private var mouseDownLocation: CGPoint?
+    private let actionPanelController = AppKitTextSelectionActionPanelController()
 
     init(
       model: TextSelectionModel,
       exclusionRects: [CGRect],
-      openURL: OpenURLAction
+      openURL: OpenURLAction,
+      selectionAction: TextSelectionAction? = nil
     ) {
       self.model = model
       self.exclusionRects = exclusionRects
       self.openURL = openURL
+      self.selectionAction = selectionAction
 
       super.init(frame: .zero)
       self.wantsLayer = true
-      observeLayout()
+      observeModel()
     }
 
     required init?(coder: NSCoder) {
       fatalError("init(coder:) has not been implemented")
     }
 
-    private func observeLayout() {
+    private func observeModel() {
       model.interactionLayoutDidChange = { [weak self] in
-        if let self { self.window?.invalidateCursorRects(for: self) }
+        guard let self else { return }
+        self.window?.invalidateCursorRects(for: self)
+        self.actionPanelController.repositionIfVisible()
       }
+      model.interactionSelectionDidChange = { [weak self] in
+        guard let self else { return }
+        if self.model.selectedRange == nil || self.model.selectedRange?.isCollapsed == true {
+          self.actionPanelController.dismiss()
+        }
+      }
+    }
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      if window == nil {
+        actionPanelController.dismiss()
+      }
+    }
+
+    override func resignFirstResponder() -> Bool {
+      actionPanelController.dismiss()
+      return super.resignFirstResponder()
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+      actionPanelController.dismiss()
+      resetSelection()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -89,6 +126,7 @@
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
+      actionPanelController.dismiss()
       window?.makeFirstResponder(self)
       let location = convert(event.locationInWindow, from: nil)
       pendingLinkURL = nil
@@ -155,11 +193,47 @@
     }
 
     override func mouseUp(with event: NSEvent) {
+      let location = convert(event.locationInWindow, from: nil)
       mouseDownLocation = nil
       if let url = pendingLinkURL, model.selectedRange?.isCollapsed ?? true {
         openURL(url)
       }
       pendingLinkURL = nil
+      presentSelectionActionIfNeeded(anchorPoint: location)
+    }
+
+    private func presentSelectionActionIfNeeded(anchorPoint: CGPoint? = nil) {
+      guard
+        let selectionAction,
+        let range = model.selectedRange,
+        !range.isCollapsed
+      else {
+        actionPanelController.dismiss()
+        return
+      }
+      let trimmed = model.attributedText(in: range).string
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else {
+        actionPanelController.dismiss()
+        return
+      }
+      actionPanelController.show(
+        title: selectionAction.title,
+        systemImage: selectionAction.systemImage,
+        tint: selectionAction.tint,
+        surfaceColor: selectionAction.surfaceColor,
+        in: self,
+        anchorPoint: anchorPoint,
+        selectionRects: { [weak self] in
+          guard let self, let currentRange = self.model.selectedRange, !currentRange.isCollapsed else {
+            return []
+          }
+          return self.model.selectionRects(for: currentRange).map(\.rect)
+        },
+        onTrigger: { [weak self] in
+          self?.performSelectionAction(nil)
+        }
+      )
     }
 
     private func extendSelection(to location: CGPoint) {
@@ -285,6 +359,21 @@
       let menu = NSMenu()
       guard model.hasText else { return menu }
 
+      if let selectionAction, let range = model.selectedRange, !range.isCollapsed {
+        let replyItem = NSMenuItem(
+          title: selectionAction.title,
+          action: #selector(performSelectionAction(_:)),
+          keyEquivalent: ""
+        )
+        replyItem.target = self
+        replyItem.image = NSImage(
+          systemSymbolName: selectionAction.systemImage,
+          accessibilityDescription: nil
+        )
+        menu.addItem(replyItem)
+        menu.addItem(.separator())
+      }
+
       let copy = NSMenuItem(
         title: NSLocalizedString("Copy", bundle: .main, comment: ""),
         action: #selector(copy(_:)), keyEquivalent: ""
@@ -367,6 +456,23 @@
         .last?.rect.integral ?? .zero
 
       sharingPicker.show(relativeTo: rect, of: self, preferredEdge: .maxY)
+    }
+
+    @objc private func performSelectionAction(_ sender: Any?) {
+      guard
+        let selectionAction,
+        let selectedRange = model.selectedRange,
+        !selectedRange.isCollapsed
+      else {
+        actionPanelController.dismiss()
+        return
+      }
+      let selectedText = model.attributedText(in: selectedRange).string
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      actionPanelController.dismiss()
+      resetSelection()
+      guard !selectedText.isEmpty else { return }
+      selectionAction.handler(selectedText)
     }
 
     @objc private func copy(_ sender: Any?) {

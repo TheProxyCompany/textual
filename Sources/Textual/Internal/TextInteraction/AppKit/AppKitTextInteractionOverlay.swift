@@ -23,7 +23,8 @@
       NSTextInteractionView(
         model: model,
         exclusionRects: overflowFrames,
-        openURL: context.environment.openURL
+        openURL: context.environment.openURL,
+        selectionAction: context.environment.textSelectionAction
       )
     }
 
@@ -37,6 +38,7 @@
         nsView.window?.invalidateCursorRects(for: nsView)
       }
       nsView.openURL = context.environment.openURL
+      nsView.selectionAction = context.environment.textSelectionAction
     }
   }
 
