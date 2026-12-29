@@ -79,13 +79,17 @@ enum MarkdownMathPreprocessor {
         continue
       }
 
-      if let listMarkerWidth = parseListMarkerWidth(stripped.content, maxLeadingSpaces: 3) {
+      let listMarkerWidth = parseListMarkerWidth(stripped.content, maxLeadingSpaces: 3)
+      if let listMarkerWidth {
         activeListIndent = leadingSpaces + listMarkerWidth
       } else if leadingSpaces == 0 {
         activeListIndent = 0
       }
 
-      if let fence = parseOpeningFence(stripped.content, maxIndent: max(3, activeListIndent + 3)) {
+      let listWidth = listMarkerWidth == nil ? 0 : activeListIndent
+      let prefix = stripped.prefix + stripped.content.prefix(listWidth)
+      let item = stripped.content.dropFirst(listWidth)
+      if let fence = parseOpeningFence(item, maxIndent: listWidth > 0 ? 3 : activeListIndent + 3) {
         if inlineOnly && fence.isMath {
           var end = lineIndex + 1
           var body: [String] = []
@@ -94,10 +98,10 @@ enum MarkdownMathPreprocessor {
             if part.quoteDepth != stripped.quoteDepth { break }
             if isClosingFence(part.content, char: fence.char, minLength: fence.length) {
               let raw =
-                stripped.content + "\n" + lines[(lineIndex + 1)...end].joined(separator: "\n")
+                item + "\n" + lines[(lineIndex + 1)...end].joined(separator: "\n")
               let token = extraction.store(
                 Span(style: .inline, latex: body.joined(separator: "\n"), rawSource: String(raw)))
-              outLines.append(stripped.prefix + token)
+              outLines.append(prefix + token)
               lineIndex = end + 1
               continue scan
             }
@@ -125,23 +129,23 @@ enum MarkdownMathPreprocessor {
       previousLineWasBlankOrIndentedCode = false
 
       let block =
-        parseSingleLineStandaloneDisplayMath(stripped.content).map {
+        parseSingleLineStandaloneDisplayMath(item).map {
           (span: $0, endLine: lineIndex)
         }
         ?? parseMultiLineDisplayBlock(
-          lines: lines, from: lineIndex, expectedPrefixKind: stripped.quoteDepth,
+          lines: lines, from: lineIndex, opening: item, quoteDepth: stripped.quoteDepth,
           maxFenceIndent: max(3, activeListIndent + 3)
         )
       if let block {
         let span = block.span
         let token = extraction.store(
           inlineOnly ? Span(style: .inline, latex: span.latex, rawSource: span.rawSource) : span)
-        if !inlineOnly, let prev = outLines.last,
+        if !inlineOnly, listWidth == 0, let prev = outLines.last,
           !isEffectivelyBlank(prev, quoteDepth: stripped.quoteDepth)
         {
           outLines.append(blankLinePreservingQuotes(from: stripped.prefix))
         }
-        outLines.append(stripped.prefix + stripped.content.prefix(while: { $0 == " " }) + token)
+        outLines.append(prefix + item.prefix(while: { $0 == " " }) + token)
         lineIndex = block.endLine + 1
         if !inlineOnly, lineIndex < lines.count,
           !isEffectivelyBlank(String(lines[lineIndex]), quoteDepth: stripped.quoteDepth)

@@ -179,11 +179,10 @@ extension MarkdownMathPreprocessor {
   static func parseMultiLineDisplayBlock(
     lines: [Substring],
     from startLine: Int,
-    expectedPrefixKind quoteDepth: Int,
+    opening: Substring, quoteDepth: Int,
     maxFenceIndent: Int
   ) -> (span: Span, endLine: Int)? {
-    let firstStripped = stripBlockPrefixes(from: lines[startLine])
-    let trimmedFirst = firstStripped.content.trimmingCharacters(in: .whitespaces)
+    let trimmedFirst = opening.trimmingCharacters(in: .whitespaces)
 
     let opener: String
     let closer: String
@@ -207,7 +206,7 @@ extension MarkdownMathPreprocessor {
     }
 
     var collectedLatex: [String] = []
-    var rawLines: [String] = [String(firstStripped.content)]
+    var rawLines: [String] = [String(opening)]
     let firstRemainder = String(trimmedFirst.dropFirst(opener.count))
     if !firstRemainder.isEmpty {
       collectedLatex.append(firstRemainder)

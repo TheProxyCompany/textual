@@ -142,6 +142,10 @@ extension MarkdownMathPreprocessor {
       return nil
     }
 
+    let startsWithNumber = firstChar.isASCII && firstChar.isNumber
+    var depth = 0
+    var bars = 0
+    var escapedPrevious = false
     var scan = contentStart
     while scan < segment.endIndex {
       let c = segment[scan]
@@ -151,6 +155,7 @@ extension MarkdownMathPreprocessor {
       if c == "\\" {
         let escaped = segment.index(after: scan)
         guard escaped < segment.endIndex else { return nil }
+        escapedPrevious = true
         scan = segment.index(after: escaped)
         continue
       }
@@ -161,7 +166,11 @@ extension MarkdownMathPreprocessor {
         }
 
         let beforeClose = segment[segment.index(before: scan)]
-        if beforeClose.isWhitespace {
+        if depth != 0 || beforeClose.isWhitespace { return nil }
+        if !escapedPrevious
+          && ("([{,:;\u{2013}\u{2014}".contains(beforeClose)
+            || (beforeClose == "|" && !bars.isMultiple(of: 2)))
+        {
           return nil
         }
 
@@ -181,6 +190,22 @@ extension MarkdownMathPreprocessor {
           ),
           afterClose
         )
+      }
+      escapedPrevious = false
+      switch c {
+      case "(", "[": depth += 1
+      case ")", "]":
+        guard depth > 0 else { return nil }
+        depth -= 1
+      case "|":
+        if startsWithNumber { return nil }
+        bars += 1
+      default: break
+      }
+      // A rate or a word after a price belongs to prose. Keep TeX arguments and coefficients.
+      if startsWithNumber, c.isWhitespace || (c.isPunctuation && !"{([".contains(c)) {
+        let word = segment[segment.index(after: scan)...].prefix(2)
+        if word.count == 2 && word.allSatisfy({ $0.isASCII && $0.isLetter }) { return nil }
       }
       scan = segment.index(after: scan)
     }
