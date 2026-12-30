@@ -27,7 +27,7 @@ public struct AttributedStringMarkdownParser: MarkupParser {
     let normalized = MarkdownStrongNormalizer.normalize(input, inlineOnly: inlineOnly)
     return try processor.expand(
       AttributedString(
-        markdown: normalized,
+        markdown: Self.neutralizeSingleTildes(normalized, inlineOnly: inlineOnly),
         including: \.textual,
         options: options,
         baseURL: baseURL
