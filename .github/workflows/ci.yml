@@ -38,7 +38,7 @@ env:
 jobs:
   test:
     name: Test macOS and compile every platform
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, ARM64, ci-cd]
     timeout-minutes: 45
     steps:
@@ -70,7 +70,7 @@ jobs:
 
   build-demo:
     name: Build TextualDemo
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, ARM64, ci-cd]
     timeout-minutes: 45
     steps:
@@ -96,7 +96,7 @@ jobs:
 
   backward-compatibility:
     name: Backward Compatibility (every installed Xcode)
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, ARM64, ci-cd]
     timeout-minutes: 60
     steps:
