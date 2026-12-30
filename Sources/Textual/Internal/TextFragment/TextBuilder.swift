@@ -190,8 +190,9 @@ private struct AttachmentKey: Hashable {
 
 // MARK: - Attachment-free Text cache
 //
-// Building a SwiftUI.Text from attributed runs maps every run and folds them with nested
-// string interpolation — O(runs) per call. For attachment-free content this Text is a pure
+// Building a SwiftUI.Text from attributed runs walks every run, coalesces contiguous plain
+// spans, and joins link/attachment boundaries as a balanced tree. For attachment-free content
+// this Text is a pure
 // value function of (content, environment), so it can be reused across view recreations
 // (e.g. switching back to a conversation rebuilds every row's StructuredText from scratch).
 // The cache is keyed on the full attributed content, so streaming deltas and edits miss
