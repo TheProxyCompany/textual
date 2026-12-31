@@ -145,7 +145,7 @@ enum MarkdownMathPreprocessor {
         {
           outLines.append(blankLinePreservingQuotes(from: stripped.prefix))
         }
-        outLines.append(prefix + item.prefix(while: { $0 == " " }) + token)
+        outLines.append(prefix + String(item.prefix(while: { $0 == " " })) + token)
         lineIndex = block.endLine + 1
         if !inlineOnly, lineIndex < lines.count,
           !isEffectivelyBlank(String(lines[lineIndex]), quoteDepth: stripped.quoteDepth)
