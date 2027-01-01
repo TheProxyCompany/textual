@@ -28,15 +28,13 @@
         .map(\.attributedString)
         .removingIdenticalDuplicates()
 
-      // Attachment attributes are replaced by placeholders in the rendering pipeline (see TextFragment)
-      // We need to re-apply them to make them part of the contents during copy operations
       let attributedStrings = layoutAttributedStrings.map { input in
         // Get all the lines in the layout that reference the input
         let lines = zip(self, lineFragments)
           .filter { $1.attributedString === input }
           .map(\.0)
 
-        return input.applyingAttachments(in: lines)
+        return input.applyingTextualAttributes(in: lines)
       }
 
       return .init(
@@ -123,25 +121,26 @@
   }
 
   extension NSAttributedString {
-    fileprivate func applyingAttachments(in lines: [Text.Layout.Line]) -> NSAttributedString {
-      guard lines.containsAttachments else {
-        return self
-      }
+    fileprivate func applyingTextualAttributes(in lines: [Text.Layout.Line]) -> NSAttributedString {
+      guard lines.containsTextualAttributes else { return self }
 
       let result = NSMutableAttributedString(attributedString: self)
 
       for line in lines {
         for run in line {
-          guard
-            let attachment = run.attachment,
-            let range = run.characterRanges.first
-          else { continue }
+          if let attachment = run.attachment, let range = run.characterRanges.first {
+            result.addAttribute(.textual.attachment, value: attachment, range: NSRange(range))
+          }
 
-          result.addAttribute(.textual.attachment, value: attachment, range: NSRange(range))
-
-          if let presentationIntent = run.attachmentPresentationIntent {
-            result.addAttribute(
-              .textual.presentationIntent, value: presentationIntent, range: NSRange(range))
+          if let intent = run[PresentationIntentTextAttribute.self]?.intent, let ctRun = run.ctRun {
+            let range = CTRunGetStringRange(ctRun)
+            if range.location >= 0, range.length > 0,
+              let span = NSRange(location: 0, length: result.length).intersection(
+                NSRange(location: range.location, length: range.length)),
+              span.length > 0
+            {
+              result.addAttribute(.textual.presentationIntent, value: intent, range: span)
+            }
           }
         }
       }
@@ -151,10 +150,10 @@
   }
 
   extension Array where Element == Text.Layout.Line {
-    fileprivate var containsAttachments: Bool {
+    fileprivate var containsTextualAttributes: Bool {
       self.contains { line in
         line.contains { run in
-          run.attachment != nil
+          run.attachment != nil || run[PresentationIntentTextAttribute.self] != nil
         }
       }
     }

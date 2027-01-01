@@ -38,6 +38,27 @@ import Testing
             #expect(formatter.html() == html)
         }
 
+        let prior = "1. First\n2. Second\n\nAnd:\n\n1. Alpha\n2. Beta"
+        try check(prior, "Alpha", "  1. Alpha", "<ol>\n<li>Alpha</li>\n</ol>")
+        let nested = "1. Outer intro\n   - Inner one\n   - Inner two\n\n   Outer outro"
+        let bullets = "  • Inner one\n  • Inner two"
+        let unordered = "<ul>\n<li>Inner one</li>\n<li>Inner two</li>\n</ul>"
+        try check(nested, "Outer intro", "Outer intro", "<p>Outer intro</p>")
+        try check(nested, "Outer outro", "Outer outro", "<p>Outer outro</p>")
+        try check(nested, "Inner one", "  • Inner one", "<ul>\n<li>Inner one</li>\n</ul>")
+        try check(nested, "Inner oneInner two", bullets, unordered)
+        try check(nested, "oneInner", "  • one\n  • Inner", "<ul>\n<li>one</li>\n<li>Inner</li>\n</ul>")
+        try check(nested, "Outer introInner oneInner two", "Outer intro\n\n" + bullets,
+                  "<p>Outer intro</p>\n" + unordered)
+        try check(nested, "Inner oneInner twoOuter outro", bullets + "\n\nOuter outro",
+                  unordered + "\n<p>Outer outro</p>")
+        try check(
+            nested, "Outer introInner oneInner twoOuter outro",
+            "  1. Outer intro\n    • Inner one\n    • Inner two\n  Outer outro",
+            "<ol>\n<li><p>Outer intro</p>\n\(unordered)\n<p>Outer outro</p></li>\n</ol>")
+        try check("1. First\n1) Second", "First", "  1. First", "<ol>\n<li>First</li>\n</ol>")
+        try check("- First\n* Second", "First", "  • First", "<ul>\n<li>First</li>\n</ul>")
+
         let list = "1. Christian Rocha (@meowgorithm)\n2. Second item"
         try check(list, "meowgorithm", "meowgorithm", "<p>meowgorithm</p>")
         try check(list, "Christian Rocha", "Christian Rocha", "<p>Christian Rocha</p>")
@@ -51,6 +72,10 @@ import Testing
         #expect(inline.html().contains(#"<a href="https://example.com">link</a>"#))
         try check("- " + styled, "bold code link", "bold code link", inline.html())
         try check("- Use the $x$ value here", "the \u{FFFC} value", "the $x$ value", "<p>the $x$ value</p>")
+        try check("1. $x$ value", "\u{FFFC}", "$x$", "<p>$x$</p>")
+        try check("1. $x$", "\u{FFFC}", "  1. $x$", "<ol>\n<li>$x$</li>\n</ol>")
+        let wrapped = "a long selection with enough text to wrap across multiple lines in the rendered list"
+        try check("1. Start \(wrapped) end", wrapped, wrapped, "<p>\(wrapped)</p>")
 
         let loose = "- First paragraph\n\n  More text"
         try check(loose, "More text", "More text", "<p>More text</p>")

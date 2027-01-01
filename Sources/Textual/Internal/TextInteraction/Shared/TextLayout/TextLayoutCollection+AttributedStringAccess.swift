@@ -25,65 +25,68 @@
       }
 
       // A selection cuts an item if some of that same item lies just outside it.
-      let before = lower == 0 ? start - 1 : start
-      let after = upper == layouts[end].attributedString.length ? end + 1 : end
-      if let item = attributedText.listItem,
-        listItem(at: before) == item || listItem(at: after) == item
-      {
-        attributedText.removeListFormatting(ifConfinedTo: item)
-      }
+      let before = lower > 0
+        ? listItems(in: start, at: lower - 1) : listItems(in: start - 1, at: nil)
+      let after = upper < layouts[end].attributedString.length
+        ? listItems(in: end, at: upper) : listItems(in: end + 1, at: 0)
+      attributedText.removePartialListItems(among: before.union(after))
       return attributedText
     }
 
-    private func listItem(at index: Int) -> PresentationIntent.IntentType? {
-      guard layouts.indices.contains(index) else { return nil }
-      return layouts[index].attributedString.listItem
-    }
-  }
-
-  extension PresentationIntent {
-    fileprivate var listItem: IntentType? {
-      components.first {
+    private func listItems(in index: Int, at offset: Int?) -> Set<PresentationIntent.IntentType> {
+      guard layouts.indices.contains(index) else { return [] }
+      let text = layouts[index].attributedString
+      guard text.length > 0,
+        let intent = text.presentationIntent(at: offset ?? text.length - 1, effectiveRange: nil)
+      else { return [] }
+      return Set(intent.components.lazy.filter {
         if case .listItem = $0.kind { return true }
         return false
-      }
+      })
     }
   }
 
   extension NSAttributedString {
-    fileprivate var listItem: PresentationIntent.IntentType? {
-      var span = NSRange()
-      return nextPresentationIntent(in: &span)?.listItem
-    }
-
-    fileprivate func nextPresentationIntent(in span: inout NSRange) -> PresentationIntent? {
-      while span.upperBound < length {
-        let value = attribute(
-          .textual.presentationIntent, at: span.upperBound, longestEffectiveRange: &span,
-          in: NSRange(location: 0, length: length)
-        )
-        if let intent = value as? PresentationIntent { return intent }
-      }
-      return nil
+    fileprivate func presentationIntent(
+      at offset: Int, effectiveRange: NSRangePointer?
+    ) -> PresentationIntent? {
+      let attributes = attributes(at: offset, effectiveRange: effectiveRange)
+      return attributes[.textual.presentationIntent] as? PresentationIntent
+        ?? attributes[.textual.foundationPresentationIntent] as? PresentationIntent
     }
   }
 
   extension NSMutableAttributedString {
-    fileprivate func removeListFormatting(ifConfinedTo item: PresentationIntent.IntentType) {
+    fileprivate func removePartialListItems(among neighbors: Set<PresentationIntent.IntentType>) {
+      guard !neighbors.isEmpty else { return }
+      var partialItems = neighbors
       var span = NSRange()
       var blocks: [(NSRange, PresentationIntent)] = []
-      while var intent = nextPresentationIntent(in: &span) {
-        guard intent.listItem == item else { return }
-        intent.components.removeAll {
-          switch $0.kind {
-          case .listItem, .orderedList, .unorderedList: true
-          default: false
-          }
+      while span.upperBound < length {
+        guard let intent = presentationIntent(at: span.upperBound, effectiveRange: &span) else {
+          continue
         }
+        partialItems.formIntersection(intent.components)
+        guard !partialItems.isEmpty else { return }
         blocks.append((span, intent))
       }
-      for (span, intent) in blocks {
+      for (span, original) in blocks {
+        var intent = original
+        for index in intent.components.indices.reversed() {
+          guard partialItems.contains(intent.components[index]) else { continue }
+          intent.components.remove(at: index)
+          guard index < intent.components.count else { continue }
+          switch intent.components[index].kind {
+          case .orderedList, .unorderedList: intent.components.remove(at: index)
+          default: break
+          }
+        }
         addAttribute(.textual.presentationIntent, value: intent, range: span)
+        if attribute(.textual.foundationPresentationIntent, at: span.location, effectiveRange: nil)
+          != nil
+        {
+          addAttribute(.textual.foundationPresentationIntent, value: intent, range: span)
+        }
       }
     }
   }

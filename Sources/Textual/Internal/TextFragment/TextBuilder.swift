@@ -66,6 +66,10 @@ extension TextFragment {
   }
 }
 
+struct PresentationIntentTextAttribute: TextAttribute {
+  let intent: PresentationIntent
+}
+
 extension Text {
   @MainActor
   static func textualText(
@@ -91,14 +95,27 @@ extension Text {
   ) {
     var textValues: [Text] = []
     var pendingRange: Range<AttributedString.Index>?
+    var pendingIntent: PresentationIntent?
+
+    func append(_ text: Text) {
+      if let pendingIntent {
+        textValues.append(text.customAttribute(PresentationIntentTextAttribute(intent: pendingIntent)))
+      } else {
+        textValues.append(text)
+      }
+    }
 
     func flushPendingRange() {
       guard let range = pendingRange else { return }
-      textValues.append(Text(AttributedString(attributedString[range])))
+      append(Text(AttributedString(attributedString[range])))
       pendingRange = nil
     }
 
     for run in attributedString.runs {
+      if run.presentationIntent != pendingIntent {
+        flushPendingRange()
+        pendingIntent = run.presentationIntent
+      }
       var runEnvironment = environment
       runEnvironment.font = run.font ?? environment.font
 
@@ -110,21 +127,16 @@ extension Text {
         flushPendingRange()
         var text = Text(placeholderSize: size)
           .baselineOffset(key.attachment.baselineOffset(in: runEnvironment))
-          .customAttribute(
-            AttachmentAttribute(
-              key.attachment,
-              presentationIntent: run.presentationIntent
-            )
-          )
+          .customAttribute(AttachmentAttribute(attachment: key.attachment))
         if let link = run.link {
           text = text.customAttribute(LinkAttribute(link))
         }
-        textValues.append(text)
+        append(text)
       } else if let link = run.link {
         flushPendingRange()
         let text = Text(AttributedString(attributedString[run.range]))
           .customAttribute(LinkAttribute(link))
-        textValues.append(text)
+        append(text)
       } else if let existing = pendingRange {
         pendingRange = existing.lowerBound ..< run.range.upperBound
       } else {

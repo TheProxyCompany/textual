@@ -172,7 +172,7 @@ extension AttributedString {
     var segments: [Formatter.Segment] = []
 
     for run in self.runs {
-      guard let presentationIntent = run.presentationIntent else {
+      guard let presentationIntent = run.textual.sourcePresentationIntent ?? run.presentationIntent else {
         continue
       }
 
