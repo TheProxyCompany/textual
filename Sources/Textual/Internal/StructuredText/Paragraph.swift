@@ -21,13 +21,31 @@ extension StructuredText {
     }
 
     private var label: some View {
-      WithInlineStyle(AttributedString(content)) {
-        TextFragment($0)
-      }
+      EquatableInlineLabel(content: content)
+        .equatable()
     }
 
     private var indentationLevel: Int {
       content.presentationIntent?.indentationLevel ?? 0
+    }
+  }
+}
+
+extension StructuredText {
+  /// Memoizes inline style resolution and `Text` fragment assembly across parent updates
+  /// (such as token streaming) while sitting strictly inside `configuration.label` so
+  /// outer style traits (`BlockSpacingKey`, `BlockAlignmentKey`) propagate to `BlockVStack`.
+  struct EquatableInlineLabel: View, Equatable {
+    let content: AttributedSubstring
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.content == rhs.content
+    }
+
+    var body: some View {
+      WithInlineStyle(AttributedString(content)) {
+        TextFragment($0)
+      }
     }
   }
 }
