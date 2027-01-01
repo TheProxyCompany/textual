@@ -27,32 +27,29 @@ test-ios:
 
 test-tvos:
 	@UDID="$(call udid_for,tvOS $(TVOS_VERSION),TV)"; \
-	if [ -z "$$UDID" ]; then UDID="$(call latest_udid_for,TV)"; fi; \
-	if [ -z "$$UDID" ]; then \
-		echo "Skipping tvOS tests: no available tvOS Simulator on this host"; \
+	if [ -z "$$UDID" ] || ! xcodebuild -showsdks 2>/dev/null | grep -q "appletvsimulator"; then \
+		echo "Skipping tvOS $(TVOS_VERSION) tests: tvOS $(TVOS_VERSION) Simulator is not installed on this host"; \
 	else \
-		echo "Testing tvOS ($$UDID)..."; \
-		xcodebuild test -scheme Textual -destination "platform=tvOS Simulator,id=$$UDID"; \
+		echo "Testing tvOS $(TVOS_VERSION) ($$UDID)..."; \
+		xcodebuild test -scheme Textual -destination "platform=tvOS Simulator,id=$$UDID" -parallel-testing-enabled NO; \
 	fi
 
 test-watchos:
 	@UDID="$(call udid_for,watchOS $(WATCHOS_VERSION),Watch)"; \
-	if [ -z "$$UDID" ]; then UDID="$(call latest_udid_for,Watch)"; fi; \
-	if [ -z "$$UDID" ]; then \
-		echo "Skipping watchOS tests: no available watchOS Simulator on this host"; \
+	if [ -z "$$UDID" ] || ! xcodebuild -showsdks 2>/dev/null | grep -q "watchsimulator"; then \
+		echo "Skipping watchOS $(WATCHOS_VERSION) tests: watchOS $(WATCHOS_VERSION) Simulator is not installed on this host"; \
 	else \
-		echo "Testing watchOS ($$UDID)..."; \
-		xcodebuild test -scheme Textual -destination "platform=watchOS Simulator,id=$$UDID"; \
+		echo "Testing watchOS $(WATCHOS_VERSION) ($$UDID)..."; \
+		xcodebuild test -scheme Textual -destination "platform=watchOS Simulator,id=$$UDID" -parallel-testing-enabled NO; \
 	fi
 
 test-visionos:
 	@UDID="$(call udid_for,visionOS $(VISIONOS_VERSION),Vision)"; \
-	if [ -z "$$UDID" ]; then UDID="$(call latest_udid_for,Vision)"; fi; \
-	if [ -z "$$UDID" ]; then \
-		echo "Skipping visionOS tests: no available visionOS Simulator on this host"; \
+	if [ -z "$$UDID" ] || ! xcodebuild -showsdks 2>/dev/null | grep -q "xrsimulator"; then \
+		echo "Skipping visionOS $(VISIONOS_VERSION) tests: visionOS $(VISIONOS_VERSION) Simulator is not installed on this host"; \
 	else \
-		echo "Testing visionOS ($$UDID)..."; \
-		xcodebuild test -scheme Textual -destination "platform=visionOS Simulator,id=$$UDID"; \
+		echo "Testing visionOS $(VISIONOS_VERSION) ($$UDID)..."; \
+		xcodebuild test -scheme Textual -destination "platform=visionOS Simulator,id=$$UDID" -parallel-testing-enabled NO; \
 	fi
 
 format:
@@ -79,6 +76,3 @@ define udid_for
 $(shell xcrun simctl list devices available '$(1)' | grep '$(2)' | sort -r | head -1 | awk -F '[()]' '{ print $$(NF-3) }')
 endef
 
-define latest_udid_for
-$(shell xcrun simctl list --json devices available '$(1)' | jq -r '[.devices | to_entries | sort_by(.key) | reverse | .[].value | select(length > 0) | .[0]][0].udid // empty')
-endef
