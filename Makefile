@@ -22,16 +22,34 @@ test-ios:
 	xcodebuild test -scheme Textual -destination platform="$(PLATFORM_IOS)"
 
 test-tvos:
-	@echo "Testing tvOS $(TVOS_VERSION)..."
-	xcodebuild test -scheme Textual -destination platform="$(PLATFORM_TVOS)"
+	@UDID="$(call udid_for,tvOS $(TVOS_VERSION),TV)"; \
+	if [ -z "$$UDID" ]; then UDID="$(call latest_udid_for,TV)"; fi; \
+	if [ -z "$$UDID" ]; then \
+		echo "Skipping tvOS tests: no available tvOS Simulator on this host"; \
+	else \
+		echo "Testing tvOS ($$UDID)..."; \
+		xcodebuild test -scheme Textual -destination "platform=tvOS Simulator,id=$$UDID"; \
+	fi
 
 test-watchos:
-	@echo "Testing watchOS $(WATCHOS_VERSION)..."
-	xcodebuild test -scheme Textual -destination platform="$(PLATFORM_WATCHOS)"
+	@UDID="$(call udid_for,watchOS $(WATCHOS_VERSION),Watch)"; \
+	if [ -z "$$UDID" ]; then UDID="$(call latest_udid_for,Watch)"; fi; \
+	if [ -z "$$UDID" ]; then \
+		echo "Skipping watchOS tests: no available watchOS Simulator on this host"; \
+	else \
+		echo "Testing watchOS ($$UDID)..."; \
+		xcodebuild test -scheme Textual -destination "platform=watchOS Simulator,id=$$UDID"; \
+	fi
 
 test-visionos:
-	@echo "Testing visionOS $(PLATFORM_VISIONOS)..."
-	xcodebuild test -scheme Textual -destination platform="$(PLATFORM_VISIONOS)"
+	@UDID="$(call udid_for,visionOS $(VISIONOS_VERSION),Vision)"; \
+	if [ -z "$$UDID" ]; then UDID="$(call latest_udid_for,Vision)"; fi; \
+	if [ -z "$$UDID" ]; then \
+		echo "Skipping visionOS tests: no available visionOS Simulator on this host"; \
+	else \
+		echo "Testing visionOS ($$UDID)..."; \
+		xcodebuild test -scheme Textual -destination "platform=visionOS Simulator,id=$$UDID"; \
+	fi
 
 format:
 	swift format \
@@ -55,4 +73,8 @@ build-demo:
 
 define udid_for
 $(shell xcrun simctl list devices available '$(1)' | grep '$(2)' | sort -r | head -1 | awk -F '[()]' '{ print $$(NF-3) }')
+endef
+
+define latest_udid_for
+$(shell xcrun simctl list --json devices available '$(1)' | jq -r '[.devices | to_entries | sort_by(.key) | reverse | .[].value | select(length > 0) | .[0]][0].udid // empty')
 endef
