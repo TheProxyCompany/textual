@@ -19,9 +19,6 @@ test-macos:
 
 test-ios:
 	@UDID="$(call udid_for,iOS $(IOS_VERSION),iPhone \d\+ Pro [^M])"; \
-	echo "Booting iOS $(IOS_VERSION) simulator ($$UDID)..."; \
-	xcrun simctl boot "$$UDID" 2>/dev/null || true; \
-	xcrun simctl bootstatus "$$UDID" -b; \
 	echo "Testing iOS $(IOS_VERSION) ($$UDID)..."; \
 	xcodebuild test -scheme Textual -destination "platform=iOS Simulator,id=$$UDID" -parallel-testing-enabled NO
 
