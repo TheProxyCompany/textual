@@ -17,7 +17,6 @@ extension StructuredText {
         ForEach(runs.indices, id: \.self) { index in
           let run = runs[index]
           Block(intent: run.intent, content: content[run.range])
-            .equatable()
         }
       }
     }

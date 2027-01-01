@@ -33,10 +33,12 @@ public struct FontScaled<Value> where Value: FontScalable {
   /// Returns the value scaled for the given environment.
   public func resolve(in environment: TextEnvironmentValues) -> Value {
     let font = environment.font ?? .body
-
-    guard let fontSize = font.provider()?.size(in: environment) else {
-      return value
-    }
+    let fontSize =
+      font.provider()?.size(in: environment)
+      ?? FontDescriptor.preferredFontDescriptor(
+        withTextStyle: .body,
+        in: environment
+      ).pointSize
 
     return value.scaled(by: fontSize)
   }
