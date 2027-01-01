@@ -45,7 +45,6 @@ extension StructuredText {
             shape.strokeBorder(borderColor, lineWidth: 1)
           }
         }
-        .textual.blockSpacing(.fontScaled(top: 0.8))
     }
   }
 }
