@@ -19,6 +19,13 @@ test-macos:
 
 test-ios:
 	@UDID="$(call udid_for,iOS $(IOS_VERSION),iPhone \d\+ Pro [^M])"; \
+	echo "Booting iOS $(IOS_VERSION) simulator ($$UDID)..."; \
+	if ! perl -e 'alarm 180; exec @ARGV' xcrun simctl bootstatus "$$UDID" -b; then \
+		echo "iOS simulator boot timed out; resetting and retrying ($$UDID)..."; \
+		xcrun simctl shutdown "$$UDID" 2>/dev/null || true; \
+		xcrun simctl erase "$$UDID" 2>/dev/null || true; \
+		perl -e 'alarm 180; exec @ARGV' xcrun simctl bootstatus "$$UDID" -b; \
+	fi; \
 	echo "Testing iOS $(IOS_VERSION) ($$UDID)..."; \
 	xcodebuild test -scheme Textual -destination "platform=iOS Simulator,id=$$UDID" -parallel-testing-enabled NO
 
