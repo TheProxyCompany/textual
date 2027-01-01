@@ -28,6 +28,7 @@ extension StructuredText {
       }
       .environment(\.resolvedListItemSpacing, listItemSpacing.resolve(in: textEnvironment))
       .environment(\.listItemSpacingEnabled, true)
+      .textual.blockSpacing(.fontScaled(top: 0.8))
     }
   }
 }

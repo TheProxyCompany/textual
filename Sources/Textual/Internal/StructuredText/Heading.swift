@@ -25,9 +25,8 @@ extension StructuredText {
     }
 
     private var label: some View {
-      WithInlineStyle(AttributedString(content)) {
-        TextFragment($0)
-      }
+      EquatableInlineLabel(content: content)
+        .equatable()
     }
 
     private var indentationLevel: Int {

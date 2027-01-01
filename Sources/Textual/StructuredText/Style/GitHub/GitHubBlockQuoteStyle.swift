@@ -16,6 +16,7 @@ extension StructuredText {
           .foregroundStyle(DynamicColor.gitHubSecondary)
           .textual.padding(.horizontal, .fontScaled(1))
       }
+      .textual.blockSpacing(.init(top: 0, bottom: 16))
     }
   }
 }
