@@ -3,16 +3,13 @@ import Foundation
 // MARK: - Overview
 //
 // `PatternTokenizer` scans source text and splits it into tokens based on a small set of
-// regex patterns.
+// patterns.
 //
 // It’s designed for postprocessing steps that need to rewrite specific constructs (like emoji
-// shortcodes) while leaving everything else untouched. Each pattern is applied as a prefix match
-// at the current cursor position, which keeps the tokenizer simple and predictable.
-//
-// This tokenizer is intentionally conservative: patterns are opt-in and processing is linear. If
-// no patterns are provided, the input is returned as a single `.text` token.
+// shortcodes) while leaving everything else untouched. Each pattern is applied at the current
+// cursor position, keeping the tokenizer simple and predictable.
 
-struct PatternTokenizer {
+struct PatternTokenizer: Sendable {
   private let patterns: [Pattern]
 
   init(patterns: [Pattern]) {
@@ -30,33 +27,25 @@ struct PatternTokenizer {
     while currentIndex < input.endIndex {
       var matchFound = false
 
-      // Try each pattern at the current position
       for pattern in patterns {
-        guard let match = try pattern.regex.prefixMatch(in: input[currentIndex...]) else {
+        guard let matched = try pattern.regex.prefixMatch(in: input[currentIndex...]) else {
           continue
-        }
-
-        // Add any text before the match
-        if currentIndex < match.range.lowerBound {
-          let markup = String(input[currentIndex..<match.range.lowerBound])
-          tokens.append(.init(type: .text, content: markup))
         }
 
         tokens.append(
           .init(
             type: pattern.tokenType,
-            content: String(match.0),
-            capturedContent: String(match.1)
+            content: String(input[currentIndex..<matched.range.upperBound]),
+            capturedContent: String(matched.1)
           )
         )
 
-        currentIndex = match.range.upperBound
+        currentIndex = matched.range.upperBound
         matchFound = true
         break
       }
 
       if !matchFound {
-        // Append or create text
         let nextIndex = input.index(after: currentIndex)
         let content = String(input[currentIndex])
 
@@ -74,7 +63,7 @@ struct PatternTokenizer {
 }
 
 extension PatternTokenizer {
-  struct Pattern {
+  struct Pattern: @unchecked Sendable {
     let regex: Regex<(Substring, Substring)>
     let tokenType: TokenType
   }
@@ -85,13 +74,6 @@ extension PatternTokenizer.Pattern {
     .init(regex: /:([a-zA-Z0-9_+-]+):/, tokenType: .emoji)
   }
 
-  static var mathBlock: Self {
-    .init(regex: /(?s)\$\$(.+?)\$\$/, tokenType: .mathBlock)
-  }
-
-  static var mathInline: Self {
-    .init(regex: /\$(?!\$)((?:\\\$|[^$\n])+)\$/, tokenType: .mathInline)
-  }
 }
 
 extension PatternTokenizer {
@@ -119,6 +101,4 @@ extension PatternTokenizer {
 extension PatternTokenizer.TokenType {
   static let text: Self = "text"
   static let emoji: Self = "emoji"
-  static let mathBlock: Self = "mathBlock"
-  static let mathInline: Self = "mathInline"
 }

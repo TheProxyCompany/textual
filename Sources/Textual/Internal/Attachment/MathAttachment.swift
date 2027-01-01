@@ -7,6 +7,10 @@ struct MathAttachment: Attachment {
     case block
   }
 
+  /// Trailing overhang allowance (as a fraction of math font size) so right-leaning italic
+  /// glyphs (`$P$`, `$f$`, `$V$`) are not clipped by CoreText advance-width bounds in `Canvas`.
+  private static let trailingItalicAllowanceScale: CGFloat = 0.12
+
   var description: String {
     switch displayStyle {
     case .inline:
@@ -28,6 +32,25 @@ struct MathAttachment: Attachment {
     self.displayStyle = style
   }
 
+  /// Validates that SwiftUIMath can parse and typeset `latex` with non-empty bounds.
+  /// Returns `nil` when `latex` is incomplete or invalid so callers fall back to readable text.
+  static nonisolated func validated(latex: String, style: DisplayStyle) -> Self? {
+    let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else {
+      return nil
+    }
+    let bounds = Math.typographicBounds(
+      for: trimmed,
+      fitting: .unspecified,
+      font: .init(name: .latinModern, size: 16),
+      style: .init(style)
+    )
+    guard bounds.width > 0, bounds.ascent + bounds.descent > 0 else {
+      return nil
+    }
+    return Self(latex: trimmed, style: style)
+  }
+
   var body: some View {
     MathView(latex: latex, style: displayStyle)
   }
@@ -37,7 +60,17 @@ struct MathAttachment: Attachment {
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, in environment: TextEnvironmentValues) -> CGSize {
-    typographicBounds(fitting: proposal, in: environment).size
+    let fontSize = FontScaled(environment.mathProperties.fontScale).resolve(in: environment)
+    let allowance = ceil(fontSize * Self.trailingItalicAllowanceScale)
+    let adjustedProposal = ProposedViewSize(
+      width: proposal.width.map { max(0, $0 - allowance) },
+      height: proposal.height
+    )
+    var size = typographicBounds(fitting: adjustedProposal, in: environment).size
+    if size.width > 0 {
+      size.width += allowance
+    }
+    return size
   }
 
   private func typographicBounds(
