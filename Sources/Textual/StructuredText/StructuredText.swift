@@ -195,6 +195,16 @@ final class ParsedMarkupCache: @unchecked Sendable {
 }
 
 extension StructuredText {
+  /// Repairs intra-line spaced strong delimiters (`** text**`, `**text **`, `** text **`) into
+  /// CommonMark-valid `**text**` while leaving code blocks, inline code spans, thematic breaks,
+  /// unordered list bullets, math spans, and unclosed streaming delimiters untouched.
+  public nonisolated static func normalizeStrongMarkdown(
+    _ input: String,
+    inlineOnly: Bool = false
+  ) -> String {
+    MarkdownStrongNormalizer.normalize(input, inlineOnly: inlineOnly)
+  }
+
   /// Parses `markdown` with the default Markdown configuration and stores the result in the shared
   /// cache under the same key `init(markdown:)` uses, so a later view creation is a cache hit.
   ///
@@ -216,12 +226,16 @@ extension StructuredText {
     // extensions, so the PatternProcessor pass is identity and the cached value is exactly this
     // `AttributedString(markdown:)`. Constructing it directly (rather than through the @MainActor
     // `MarkupParser` protocol method) keeps prewarm callable off the main thread.
-    guard let parsed = try? AttributedString(
-      markdown: AttributedStringMarkdownParser.neutralizeSingleTildes(markdown),
-      including: \.textual,
-      options: .init(),
-      baseURL: nil
-    ) else {
+    let normalized = MarkdownStrongNormalizer.normalize(markdown, inlineOnly: false)
+    let neutralized = AttributedStringMarkdownParser.neutralizeSingleTildes(normalized)
+    guard
+      let parsed = try? AttributedString(
+        markdown: neutralized,
+        including: \.textual,
+        options: .init(),
+        baseURL: nil
+      )
+    else {
       return false
     }
     ParsedMarkupCache.shared.set(parsed, forKey: cacheKey)
