@@ -161,6 +161,10 @@ extension TextualNamespace where Base == NSAttributedString.Key {
   }
 
   static var presentationIntent: Base {
+    .init(AttributeScopes.TextualAttributes.PresentationIntentAttribute.name)
+  }
+
+  static var foundationPresentationIntent: Base {
     .init(AttributeScopes.FoundationAttributes.PresentationIntentAttribute.name)
   }
 }

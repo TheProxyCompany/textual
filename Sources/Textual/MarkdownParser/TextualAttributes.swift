@@ -3,6 +3,13 @@ import SwiftUI
 extension AttributeScopes {
   /// Attributes used by Textual when parsing and rendering markup.
   public struct TextualAttributes: AttributeScope {
+    enum PresentationIntentAttribute: AttributedStringKey {
+      typealias Value = PresentationIntent
+      static let name = "Textual.PresentationIntent"
+    }
+
+    let sourcePresentationIntent: PresentationIntentAttribute
+
     /// Stores an attachment value in attributed content.
     public enum AttachmentAttribute: AttributedStringKey {
       public typealias Value = AnyAttachment
