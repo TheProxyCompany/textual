@@ -47,11 +47,10 @@ jobs:
       - name: Report toolchain
         run: xcodebuild -version
 
-      - name: Skip macro validation
-        run: defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
-
       - name: Test macOS
-        run: make test-macos
+        run: >-
+          xcodebuild test -scheme Textual -destination "platform=macOS"
+          -skipPackagePluginValidation -skipMacroValidation
 
       # The test suite boots a macOS process and exercises every code path.
       # Booting one simulator per platform would add minutes and need a runtime
@@ -79,9 +78,6 @@ jobs:
       - name: Report toolchain
         run: xcodebuild -version
 
-      - name: Skip macro validation
-        run: defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
-
       - name: Build demo
         run: |
           set -euo pipefail
@@ -102,9 +98,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Skip macro validation
-        run: defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
-
       # Every Xcode bundle on the machine is exercised, oldest first, so the
       # oldest toolchain the fleet carries decides the check. Installing an
       # older Xcode on any ci-cd runner widens this job with no edit here.
@@ -119,8 +112,10 @@ jobs:
           echo "Toolchains on this runner:"
           echo "$bundles"
           for bundle in $bundles; do
-            echo "::group::make test-macos with $bundle"
+            echo "::group::xcodebuild test macOS with $bundle"
             DEVELOPER_DIR="$bundle/Contents/Developer" xcodebuild -version
-            DEVELOPER_DIR="$bundle/Contents/Developer" make test-macos
+            DEVELOPER_DIR="$bundle/Contents/Developer" xcodebuild test \
+              -scheme Textual -destination "platform=macOS" \
+              -skipPackagePluginValidation -skipMacroValidation
             echo "::endgroup::"
           done
