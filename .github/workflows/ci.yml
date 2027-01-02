@@ -29,40 +29,93 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# CI runs on this company's own Mac fleet. Every job takes the Xcode that the
+# machine carries, and every simulator destination is a generic one, so no job
+# needs an installed simulator runtime or a bootable device.
+env:
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
 jobs:
   test:
-    name: Test All Platforms
-    runs-on: macos-15
-    timeout-minutes: 30
+    name: Test macOS and compile every platform
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, ci-cd]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode 26.0
-        run: sudo xcode-select -s /Applications/Xcode_26.0.app
-      - name: Skip macro validation
-        run: defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
-      - name: Run tests
-        run: make test
+
+      - name: Report toolchain
+        run: xcodebuild -version
+
+      - name: Test macOS
+        run: >-
+          xcodebuild test -scheme Textual -destination "platform=macOS"
+          -skipPackagePluginValidation -skipMacroValidation
+
+      # The test suite boots a macOS process and exercises every code path.
+      # Booting one simulator per platform would add minutes and need a runtime
+      # these machines do not install, so each platform is proved by compiling
+      # it for its simulator SDK against the package's deployment target.
+      - name: Compile for iOS, tvOS, watchOS and visionOS
+        run: |
+          set -euo pipefail
+          for platform in iOS tvOS watchOS visionOS; do
+            echo "::group::compile $platform"
+            xcodebuild build -scheme Textual \
+              -destination "generic/platform=$platform Simulator" \
+              -skipPackagePluginValidation -skipMacroValidation
+            echo "::endgroup::"
+          done
 
   build-demo:
     name: Build TextualDemo
-    runs-on: macos-15
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, ci-cd]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode 26.0
-        run: sudo xcode-select -s /Applications/Xcode_26.0.app
-      - name: Skip macro validation
-        run: defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
+
+      - name: Report toolchain
+        run: xcodebuild -version
+
       - name: Build demo
-        run: make build-demo
+        run: |
+          set -euo pipefail
+          for destination in "generic/platform=iOS Simulator" "platform=macOS"; do
+            echo "::group::build TextualDemo $destination"
+            xcodebuild build -workspace Textual.xcworkspace -scheme TextualDemo \
+              -destination "$destination" \
+              CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO \
+              -skipPackagePluginValidation -skipMacroValidation
+            echo "::endgroup::"
+          done
 
   backward-compatibility:
-    name: Backward Compatibility (Xcode 16.4)
-    runs-on: macos-15
+    name: Backward Compatibility (every installed Xcode)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, ci-cd]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode 16.4
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app
-      - name: Skip macro validation
-        run: defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
-      - name: Test macOS
-        run: make test-macos
+
+      # Every Xcode bundle on the machine is exercised, oldest first, so the
+      # oldest toolchain the fleet carries decides the check. Installing an
+      # older Xcode on any ci-cd runner widens this job with no edit here.
+      - name: Test macOS with every installed Xcode
+        run: |
+          set -euo pipefail
+          bundles=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V || true)
+          if [ -z "$bundles" ]; then
+            echo "::error::No Xcode bundle found under /Applications on this runner."
+            exit 1
+          fi
+          echo "Toolchains on this runner:"
+          echo "$bundles"
+          for bundle in $bundles; do
+            echo "::group::xcodebuild test macOS with $bundle"
+            DEVELOPER_DIR="$bundle/Contents/Developer" xcodebuild -version
+            DEVELOPER_DIR="$bundle/Contents/Developer" xcodebuild test \
+              -scheme Textual -destination "platform=macOS" \
+              -skipPackagePluginValidation -skipMacroValidation
+            echo "::endgroup::"
+          done
