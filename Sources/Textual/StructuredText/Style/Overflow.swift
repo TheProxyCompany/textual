@@ -73,9 +73,6 @@ public struct Overflow<Content: View>: View {
             }
             // Make text selection local in scrollable regions
             .modifier(TextSelectionInteraction())
-            .transformPreference(Text.LayoutKey.self) { value in
-              value = []
-            }
             .transformPreference(TextInteractionFramesKey.self) { value in
               value = .init()
             }
@@ -86,17 +83,24 @@ public struct Overflow<Content: View>: View {
           containerWidth = $1
         }
       }
-      // Propagate gesture exclusion area
+      .textual.excludeFromTextSelection()
+    }
+  }
+}
+
+extension TextualNamespace where Base: View {
+  /// Lets embedded controls receive input through the document's selection overlay.
+  @MainActor public func excludeFromTextSelection() -> some View {
+    base
+      .transformPreference(Text.LayoutKey.self) { $0 = [] }
       .background(
         GeometryReader { geometry in
-          Color.clear
-            .preference(
-              key: TextInteractionFramesKey.self,
-              value: .init(overflow: [geometry.frame(in: .textContainer)])
-            )
+          Color.clear.preference(
+            key: TextInteractionFramesKey.self,
+            value: .init(overflow: [geometry.frame(in: .textContainer)])
+          )
         }
       )
-    }
   }
 }
 
